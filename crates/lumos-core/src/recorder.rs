@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use lumos_capture::{CaptureSession, SessionConfig};
+use lumos_capture::{CaptureSession, HideOptions, SessionConfig};
 use lumos_model::api::{CancelResult, MarkResult, RecordingReady, StartParams, StopResult};
 use lumos_model::events;
 use lumos_model::jobs::{JobKind, JobStatus};
@@ -206,6 +206,18 @@ impl Inner {
         let config = SessionConfig {
             source: source.clone(),
             fps: s.capture.fps,
+            max_short_side: s.capture.max_short_side(),
+            show_cursor: s.capture.show_cursor,
+            highlight_clicks: s.capture.highlight_clicks,
+            hide: HideOptions {
+                desktop_icons: s.capture.hide_desktop_icons,
+                menu_bar: s.capture.hide_menu_bar,
+                dock: s.capture.hide_dock,
+                notifications: s.capture.hide_notifications,
+            },
+            software_encoder: s.advanced.encoder == "software",
+            screen_bitrate_kbps: s.advanced.screen_bitrate_kbps,
+            camera_bitrate_kbps: s.advanced.camera_bitrate_kbps,
             camera: camera_enabled.then(|| camera.device_id.clone().or(s.camera.device_id.clone())),
             mic: mic_enabled.then(|| mic.device_id.clone().or(s.audio.mic_device_id.clone())),
             system_audio,

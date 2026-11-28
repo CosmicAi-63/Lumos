@@ -144,12 +144,25 @@
       case 'recording.ready':
         saved = { id: ev.data.recordingId, name: lumos.basename(ev.data.outputPath), path: ev.data.outputPath };
         clearTimeout(timers.saved); timers.saved = setTimeout(() => { saved = null; render(); }, 15000);
-        refreshStatus(); break;
+        refreshStatus();
+        afterStop();
+        break;
       case 'recording.failed':
         flash(`Couldn't save: ${(ev.data.error && ev.data.error.message) || 'unknown error'}`, true, 12000);
         refreshStatus(); break;
     }
   });
+
+  // Settings → Saving → "When a recording finishes". `notify` keeps the "Saved" pill with its buttons.
+  async function afterStop() {
+    const what = await lumos.call('settings.get', { path: 'output.afterStop' }).catch(() => 'notify');
+    if (what === 'notify') return;
+    try {
+      if (what === 'reveal') await actions.reveal();
+      else if (what === 'openLibrary') await actions.library();
+    } catch (e) { flash(lumos.errText(e), true); return; }
+    actions.dismiss();
+  }
 
   lumos.on('draw-exit', () => setDraw(false));
   // After clicking a toolbar button the toolbar has focus, so Cmd+Z lands here: pass it to the overlay.

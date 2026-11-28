@@ -21,12 +21,32 @@ use lumos_model::sources::{CaptureSource, Device, Display, PermissionStatus};
 pub struct SessionConfig {
     pub source: CaptureSource,
     pub fps: u32,
+    /// Cap on the short side of the screen track in pixels. `None` = native size.
+    pub max_short_side: Option<u32>,
+    pub show_cursor: bool,
+    pub highlight_clicks: bool,
+    /// Left out of display and area captures.
+    pub hide: HideOptions,
+    /// Encode on the CPU instead of the Mac's hardware encoder.
+    pub software_encoder: bool,
+    /// Fixed video bitrates in kbit/s. `None` = automatic.
+    pub screen_bitrate_kbps: Option<u32>,
+    pub camera_bitrate_kbps: Option<u32>,
     /// `Some(device)` = record the camera; inner `None` = system default.
     pub camera: Option<Option<String>>,
     pub mic: Option<Option<String>>,
     pub system_audio: bool,
     /// The in-progress bundle; segment files go under `tracks/<kind>/`.
     pub bundle_dir: PathBuf,
+}
+
+/// Screen elements to leave out of display and area captures.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HideOptions {
+    pub desktop_icons: bool,
+    pub menu_bar: bool,
+    pub dock: bool,
+    pub notifications: bool,
 }
 
 /// One track a session writes.

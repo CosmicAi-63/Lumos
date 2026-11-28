@@ -13,7 +13,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 /* ---- main window ---- */
 body.page { background: var(--bg); }
 .app { display: flex; flex-direction: column; height: 100%; }
-.top { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+/* The macOS title bar is merged into this header: the window buttons sit on its left, and empty space drags the window. */
+.top { display: flex; align-items: center; gap: 12px; height: 52px; flex: none; padding: 0 20px 0 92px; border-bottom: 1px solid var(--line); background: var(--panel); -webkit-user-select: none; cursor: default; }
 .top h1 { font-size: 15px; margin: 0 8px 0 0; }
 .tabs { display: flex; gap: 4px; }
 .tab { border: 0; background: none; padding: 6px 12px; border-radius: 8px; color: var(--muted); }
@@ -47,6 +48,55 @@ main { flex: 1; overflow: auto; padding: 20px; }
 .row input[type=text] { flex: 1; }
 
 .form { max-width: 640px; display: grid; gap: 22px; }
+
+/* ---- settings ---- */
+:root { --fill: #ececea; --fill-hover: #dededa; --line-strong: #cfcfca; }
+.settings { display: grid; grid-template-columns: 196px minmax(0, 680px); gap: 32px; align-items: start; padding: 4px 4px 32px; }
+.side { position: sticky; top: 0; display: grid; gap: 2px; }
+.side-item { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: 8px; color: var(--muted); transition: background-color .12s, color .12s; }
+.side-item:hover { color: var(--ink); background: var(--fill); }
+.side-item[aria-current="page"] { color: var(--ink); background: var(--fill-hover); font-weight: 600; }
+.pane h2 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; margin: 2px 0 16px; }
+.pane h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 24px 0 8px; }
+.group { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.group > * + * { border-top: 1px solid var(--line); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 52px; padding: 10px 16px; }
+.set-row.wide { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 16px 14px; }
+.set-label { display: grid; gap: 2px; min-width: 0; }
+.set-label > label, .set-label > span:first-child { color: var(--ink); }
+.set-control { flex: none; width: 240px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.set-control > select, .set-control > input[type=number] { width: 100%; }
+.set-row.wide .set-control { width: auto; order: 2; }
+.set-row.wide .set-control > input { flex: 1; }
+.set-row.wide .set-label { display: contents; }
+.set-row.wide .set-label > .hint { order: 3; }
+.set-block { display: grid; gap: 10px; padding: 14px 16px 16px; }
+.note-below { margin: 10px 4px 0; }
+.pane-intro { margin: -8px 0 16px; font-size: 13px; }
+.unit-field { position: relative; width: 100%; }
+.unit-field input { width: 100%; padding-right: 64px !important; }
+.unit-field span { position: absolute; right: 28px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px; pointer-events: none; }
+.set-label .hint { max-width: 380px; }
+.status-pill { padding: 2px 10px; border-radius: 999px; background: var(--fill); color: var(--muted); font-size: 12px; text-transform: capitalize; }
+.status-pill.ok { background: color-mix(in srgb, var(--ok) 14%, var(--panel)); color: var(--ok); }
+.settings code { font: 12px ui-monospace, Menlo, monospace; }
+
+/* Pickers and buttons: solid gray, darker on hover. */
+.settings select, .settings .btn { -webkit-appearance: none; appearance: none; height: 32px; border: 0; border-radius: 8px; background-color: var(--fill); color: var(--ink); font: inherit; cursor: pointer; transition: background-color .12s; }
+.settings select { padding: 0 30px 0 12px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236c6c70' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; text-overflow: ellipsis; }
+.settings .btn { padding: 0 14px; flex: none; }
+.settings .btn.small { height: 26px; padding: 0 10px; }
+.settings select:hover, .settings .btn:hover { background-color: var(--fill-hover); }
+/* Fields you type into: white with a border. */
+.settings input[type=text], .settings input[type=number] { height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); transition: border-color .12s; }
+.settings input[type=text]:hover, .settings input[type=number]:hover { border-color: var(--line-strong); }
+.settings input[type=text]:focus, .settings input[type=number]:focus { border-color: var(--focus); }
+.settings input::placeholder { color: #a5a5aa; }
+/* On/off: the same switch as the menu-bar popover. */
+.switch-input { -webkit-appearance: none; appearance: none; flex: none; width: 36px; height: 22px; margin: 0; border-radius: 999px; cursor: pointer;
+  background: radial-gradient(circle at 11px 50%, #fff 0 8px, transparent 8.6px), #d4d4d9; transition: background-color .15s; }
+.switch-input:checked { background: radial-gradient(circle at 25px 50%, #fff 0 8px, transparent 8.6px), var(--ok); }
+.switch-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 14px 16px 16px; margin: 0; display: grid; gap: 12px; }
 legend { padding: 0 6px; font-weight: 600; }
 label.f { display: grid; gap: 4px; }

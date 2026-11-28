@@ -5,7 +5,9 @@
 //
 //   {"cmd":"permissions"}
 //   {"cmd":"devices"}
-//   {"cmd":"open","dir":"<bundle>","source":{...},"fps":30,"mic":null|{"deviceId":..},"system":bool,"camera":null|{"deviceId":..}}
+//   {"cmd":"open","dir":"<bundle>","source":{...},"fps":30,"maxShortSide":null|1080,
+//    "encoder":"hardware"|"software","screenBitrate":null|bps,"cameraBitrate":null|bps,
+//    "showCursor":bool,"highlightClicks":bool,"hide":{"desktopIcons","menuBar","dock","notifications":bool},"mic":null|{"deviceId":..},"system":bool,"camera":null|{"deviceId":..}}
 //   {"cmd":"begin","index":0}
 //   {"cmd":"end"}
 //   {"cmd":"close"}
@@ -18,6 +20,7 @@ import CoreGraphics
 import CoreMedia
 import Foundation
 import ScreenCaptureKit
+import VideoToolbox
 
 func eprint(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
 
@@ -52,7 +55,7 @@ final class TrackFile {
     let input: AVAssetWriterInput
     let t0: CMTime
 
-    init(kind: String, rel: String, url: URL, video: Bool, width: Int, height: Int, fps: Int, channels: Int, bitrate: Int, t0: CMTime) throws {
+    init(kind: String, rel: String, url: URL, video: Bool, width: Int, height: Int, fps: Int, channels: Int, bitrate: Int, software: Bool, t0: CMTime) throws {
         self.kind = kind
         self.rel = rel
         self.url = url
@@ -60,7 +63,7 @@ final class TrackFile {
         try? FileManager.default.removeItem(at: url)
         writer = try AVAssetWriter(outputURL: url, fileType: video ? .mp4 : .m4a)
         if video {
-            input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            var settings: [String: Any] = [
                 AVVideoCodecKey: AVVideoCodecType.h264,
                 AVVideoWidthKey: width,
                 AVVideoHeightKey: height,
@@ -70,7 +73,12 @@ final class TrackFile {
                     AVVideoMaxKeyFrameIntervalKey: fps * 2,
                     AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                 ],
-            ])
+            ]
+            // Hardware (the Mac's media engine) is the default; software encodes on the CPU.
+            if software {
+                settings[AVVideoEncoderSpecificationKey] = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false]
+            }
+            input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         } else {
             input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: channels, AVEncoderBitRateKey: 128_000,
@@ -120,6 +128,10 @@ final class Session: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoD
     var wantMic = false
     var wantSystem = false
     var wantCamera = false
+    var softwareEncoder = false
+    var screenBitrate: Int?
+    var cameraBitrate: Int?
+    var refresh: Task<Void, Never>?
     var stream: SCStream!
     var cam: AVCaptureSession?
     var current: Segment?
@@ -165,12 +177,12 @@ final class Session: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoD
         func file(_ kind: String, _ dirName: String, video: Bool, w: Int = 0, h: Int = 0, ch: Int = 1, rate: Int = 0) throws -> TrackFile {
             let p = path(dirName, index, video ? "mp4" : "m4a")
             try FileManager.default.createDirectory(at: p.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            return try TrackFile(kind: kind, rel: p.rel, url: p.url, video: video, width: w, height: h, fps: fps, channels: ch, bitrate: rate, t0: t0)
+            return try TrackFile(kind: kind, rel: p.rel, url: p.url, video: video, width: w, height: h, fps: fps, channels: ch, bitrate: rate, software: softwareEncoder, t0: t0)
         }
-        let seg = Segment(t0: t0, screen: try file("screen", "screen", video: true, w: width, h: height, rate: bitrate(width, height, fps)))
+        let seg = Segment(t0: t0, screen: try file("screen", "screen", video: true, w: width, h: height, rate: screenBitrate ?? bitrate(width, height, fps)))
         if wantMic { seg.mic = try file("mic", "mic", video: false, ch: 1) }
         if wantSystem { seg.sys = try file("systemAudio", "system", video: false, ch: 2) }
-        if wantCamera { seg.cam = try file("camera", "camera", video: true, w: 1280, h: 720, rate: 3_000_000) }
+        if wantCamera { seg.cam = try file("camera", "camera", video: true, w: 1280, h: 720, rate: cameraBitrate ?? 3_000_000) }
         q.sync {
             current = seg
             // A still screen sends no frames; seed the segment with the last one so it never starts empty.
@@ -198,6 +210,7 @@ final class Session: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoD
     }
 
     func close() async {
+        refresh?.cancel()
         cam?.stopRunning()
         try? await stream?.stopCapture()
     }
@@ -273,14 +286,49 @@ func ensureAccess(_ media: AVMediaType, _ what: String) async throws {
     }
 }
 
-/// Windows of the app that launched this helper (toolbar, panels), so they never appear in the
-/// video. The camera bubble and the drawing overlay are the exceptions: they are meant to be recorded.
-func ownWindows(_ content: SCShareableContent) -> [SCWindow] {
-    let parent = getppid()
-    return content.windows.filter { $0.owningApplication?.processID == parent && $0.title != "Lumos Camera" && $0.title != "Lumos Draw" }
+/// Screen elements left out of display and area captures.
+struct Hide {
+    var desktopIcons = false, menuBar = false, dock = false, notifications = false
+    init(_ o: [String: Any]?) {
+        desktopIcons = o?["desktopIcons"] as? Bool ?? false
+        menuBar = o?["menuBar"] as? Bool ?? false
+        dock = o?["dock"] as? Bool ?? false
+        notifications = o?["notifications"] as? Bool ?? false
+    }
+    /// Things that can appear after recording starts, so the filter is refreshed while recording.
+    var changesOverTime: Bool { desktopIcons || dock || notifications }
 }
 
-func resolveFilter(_ source: [String: Any], _ content: SCShareableContent) throws -> (SCContentFilter, String, CGRect?) {
+/// Windows to leave out: the panels of the app that launched this helper (the camera bubble and the
+/// drawing overlay are meant to be recorded, so they stay), plus whatever the hide options name.
+func hiddenWindows(_ content: SCShareableContent, _ hide: Hide) -> [SCWindow] {
+    let parent = getppid()
+    return content.windows.filter { w in
+        guard let app = w.owningApplication else { return false }
+        if app.processID == parent { return w.title != "Lumos Camera" && w.title != "Lumos Draw" }
+        switch app.bundleIdentifier {
+        case "com.apple.finder": return hide.desktopIcons && w.windowLayer < 0   // the desktop icon layer, not Finder windows
+        case "com.apple.dock": return hide.dock && w.windowLayer >= 0            // the Dock itself, not the wallpaper
+        case "com.apple.notificationcenterui": return hide.notifications
+        default: return false
+        }
+    }
+}
+
+func displayFilter(_ d: SCDisplay, _ content: SCShareableContent, _ hide: Hide) -> SCContentFilter {
+    let f: SCContentFilter
+    if hide.notifications {
+        // Listing apps (instead of windows) also keeps out banners that appear after this filter was made.
+        let apps = content.applications.filter { $0.bundleIdentifier != "com.apple.notificationcenterui" }
+        f = SCContentFilter(display: d, including: apps, exceptingWindows: hiddenWindows(content, hide))
+    } else {
+        f = SCContentFilter(display: d, excludingWindows: hiddenWindows(content, hide))
+    }
+    if #available(macOS 14.2, *) { f.includeMenuBar = !hide.menuBar }
+    return f
+}
+
+func resolveFilter(_ source: [String: Any], _ content: SCShareableContent, _ hide: Hide) throws -> (SCContentFilter, String, CGRect?, SCDisplay?) {
     func display(_ id: String?) throws -> SCDisplay {
         let wanted: UInt32 = (id == nil || id == "main") ? CGMainDisplayID() : (UInt32(id!) ?? 0)
         guard let d = content.displays.first(where: { $0.displayID == wanted }) else {
@@ -291,14 +339,14 @@ func resolveFilter(_ source: [String: Any], _ content: SCShareableContent) throw
     switch source["kind"] as? String ?? "display" {
     case "display":
         let d = try display(source["displayId"] as? String)
-        return (SCContentFilter(display: d, excludingWindows: ownWindows(content)), "Display \(d.displayID)", nil)
+        return (displayFilter(d, content, hide), "Display \(d.displayID)", nil, d)
     case "area":
         let d = try display(source["displayId"] as? String)
         guard let r = source["rect"] as? [String: Any], let x = r["x"] as? Double, let y = r["y"] as? Double,
               let w = r["w"] as? Double, let h = r["h"] as? Double, w > 0, h > 0 else {
             throw Fail(code: "INVALID_PARAMS", message: "area source needs rect {x,y,w,h}")
         }
-        return (SCContentFilter(display: d, excludingWindows: ownWindows(content)), "Area on display \(d.displayID)", CGRect(x: x, y: y, width: w, height: h))
+        return (displayFilter(d, content, hide), "Area on display \(d.displayID)", CGRect(x: x, y: y, width: w, height: h), d)
     case "window":
         let id = (source["windowId"] as? NSNumber)?.uint32Value
         let app = (source["app"] as? String)?.lowercased()
@@ -311,7 +359,7 @@ func resolveFilter(_ source: [String: Any], _ content: SCShareableContent) throw
         }
         guard let w = match else { throw Fail(code: "NOT_FOUND", message: "no matching window") }
         let name = [w.owningApplication?.applicationName, w.title].compactMap { $0 }.joined(separator: " — ")
-        return (SCContentFilter(desktopIndependentWindow: w), name.isEmpty ? "Window \(w.windowID)" : name, nil)
+        return (SCContentFilter(desktopIndependentWindow: w), name.isEmpty ? "Window \(w.windowID)" : name, nil, nil)
     default:
         throw Fail(code: "INVALID_PARAMS", message: "unknown source kind")
     }
@@ -333,16 +381,22 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
 
     let content: SCShareableContent
     do {
-        content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
     } catch {
         throw Fail(code: "PERMISSION_DENIED", message: "cannot list screen content: \(error.localizedDescription)")
     }
-    let (filter, name, area) = try resolveFilter(source, content)
+    let hide = Hide(cmd["hide"] as? [String: Any])
+    let (filter, name, area, display) = try resolveFilter(source, content, hide)
 
     let info = SCShareableContent.info(for: filter)
     let scale = Double(info.pointPixelScale)
     var wpx = (area?.width ?? info.contentRect.width) * scale
     var hpx = (area?.height ?? info.contentRect.height) * scale
+    // Quality setting: shrink so the short side fits (720/1080/1440/2160). Never upscales.
+    if let maxShort = cmd["maxShortSide"] as? Double, maxShort > 0, min(wpx, hpx) > maxShort {
+        let k = maxShort / min(wpx, hpx)
+        wpx *= k; hpx *= k
+    }
     let cap = 3840.0
     if wpx > cap { hpx *= cap / wpx; wpx = cap }
 
@@ -352,6 +406,9 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
     s.wantMic = mic != nil
     s.wantSystem = system
     s.wantCamera = camera != nil
+    s.softwareEncoder = (cmd["encoder"] as? String) == "software"
+    s.screenBitrate = cmd["screenBitrate"] as? Int
+    s.cameraBitrate = cmd["cameraBitrate"] as? Int
 
     let cfg = SCStreamConfiguration()
     cfg.width = s.width
@@ -359,7 +416,8 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
     if let area { cfg.sourceRect = area }
     cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
     cfg.pixelFormat = kCVPixelFormatType_32BGRA
-    cfg.showsCursor = true
+    cfg.showsCursor = cmd["showCursor"] as? Bool ?? true
+    if #available(macOS 15.0, *) { cfg.showMouseClicks = cmd["highlightClicks"] as? Bool ?? false }
     cfg.queueDepth = 6
     cfg.capturesAudio = system
     cfg.sampleRate = 48000
@@ -405,6 +463,18 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
         throw Fail(code: "BACKEND_ERROR", message: "cannot start capture: \(error.localizedDescription)")
     }
     s.cam?.startRunning()
+    // New desktop, Dock and notification windows appear while recording; keep them out too.
+    if let display, hide.changesOverTime {
+        let stream = s.stream!
+        s.refresh = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let c = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
+                      let d = c.displays.first(where: { $0.displayID == display.displayID }) else { continue }
+                try? await stream.updateContentFilter(displayFilter(d, c, hide))
+            }
+        }
+    }
     return (s, ["ok": true, "sourceName": name, "tracks": tracks, "width": s.width, "height": s.height])
 }
 

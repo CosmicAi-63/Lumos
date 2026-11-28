@@ -155,7 +155,7 @@ Stored at `~/Library/Application Support/Lumos/settings.json` (Linux: `$XDG_CONF
   "capture": {
     "defaultSource": { "kind": "display", "displayId": "main" },
     "fps": 30,                             // 24 | 30 | 60
-    "maxResolution": "native",             // native | 1080p | 1440p | 4k
+    "maxResolution": "native",             // native | 720p | 1080p | 1440p | 4k (caps the short side)
     "showCursor": true,
     "highlightClicks": false
   },
