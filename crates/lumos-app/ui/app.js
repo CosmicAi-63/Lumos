@@ -27,6 +27,22 @@
 
   // ---- library -------------------------------------------------------------
 
+  const svg = (d, size = 16) => `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    folder: svg('<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/>'),
+    rename: svg('<path d="M10.2 2.8l3 3L5.5 13.5H2.5v-3z"/>'),
+    transcript: svg('<path d="M4 2.5h5.5L12.5 5.5v8h-8.5z"/><path d="M6.5 8h4M6.5 10.5h4"/>'),
+    export: svg('<path d="M8 10V2.5M5 5.5l3-3 3 3"/><path d="M3 9v3.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V9"/>'),
+    trash: svg('<path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 8.6a1 1 0 0 0 1 .9h4.6a1 1 0 0 0 1-.9l.7-8.6"/>'),
+    chevron: svg('<path d="M6 4l4 4-4 4"/>', 12),
+    more: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.35"/><circle cx="8" cy="8" r="1.35"/><circle cx="12.5" cy="8" r="1.35"/></svg>',
+    play: '<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5.2 3.1v9.8a.6.6 0 0 0 .9.5l7.7-4.9a.6.6 0 0 0 0-1L6.1 2.6a.6.6 0 0 0-.9.5z"/></svg>',
+  };
+
+  let items = new Map(); // id -> summary, from the last render
+  let renaming = false;
+  const cardOf = (id) => view.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+
   async function renderLibrary() {
     const query = search.value.trim();
     const [list, health] = await Promise.all([
@@ -34,6 +50,7 @@
       lumos.call('system.health').catch(() => null),
     ]);
     if (!presets.length) presets = await lumos.call('export.presets').catch(() => []);
+    items = new Map(list.items.map((r) => [r.id, r]));
     let html = '';
     const pending = health && health.problems.find((p) => p.code === 'RECOVERY_PENDING');
     if (pending) {
@@ -47,64 +64,68 @@
       html += '<div class="grid">' + list.items.map(card).join('') + '</div>';
     }
     view.innerHTML = html;
+    if (menu.id && !items.has(menu.id)) closeMenu(false);
+    else if (menu.id) markCard(menu.id, true);
   }
 
   function card(r) {
-    const thumb = r.thumbPath ? `style="background-image:url('${esc(lumos.fileUrl(r.thumbPath))}')"` : '';
-    const date = new Date(r.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    const thumb = r.thumbPath ? ` style="background-image:url('${esc(lumos.fileUrl(r.thumbPath))}')"` : '';
     const tags = r.tags.length ? `<div class="tags">${r.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '';
-    const opts = presets.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-    const imported = r.origin === 'imported' ? ' · imported' : '';
+    const imported = r.origin === 'imported' ? ' · Imported' : '';
     return `<article class="card" data-id="${esc(r.id)}">
-      <button class="thumb" data-act="play" aria-label="Play ${esc(r.title)}" ${thumb}><span class="play">▶</span><span class="dur">${lumos.fmtClock(r.durationUs)}</span></button>
-      <div class="meta"><div class="title" title="${esc(r.title)}">${esc(r.title)}</div>
-        <div class="sub">${esc(date)} · ${lumos.fmtBytes(r.bytes)}${imported}</div>${tags}</div>
-      <div class="actions">
-        <button class="btn small" data-act="reveal">Show in Finder</button>
-        <button class="btn small" data-act="rename">Rename</button>
-        <button class="btn small" data-act="transcript">${r.hasTranscript ? 'Transcript' : 'Transcribe'}</button>
-        <select class="btn small" data-act="export" aria-label="Export ${esc(r.title)}"><option value="">Export…</option>${opts}</select>
-        <button class="btn small danger" data-act="delete">Delete</button>
+      <button class="thumb" data-act="play" aria-label="Play ${esc(r.title)}"${thumb}><span class="play">${ICON.play}</span><span class="dur">${lumos.fmtClock(r.durationUs)}</span></button>
+      <div class="meta">
+        <div class="title-row"><div class="title" title="${esc(r.title)}">${esc(r.title)}</div>
+          <button class="more" data-act="menu" aria-label="Actions for ${esc(r.title)}" aria-haspopup="menu" aria-expanded="false">${ICON.more}</button></div>
+        <div class="sub"><time data-ago="${esc(r.createdAt)}" datetime="${esc(r.createdAt)}" title="${esc(lumos.fmtDate(r.createdAt))}">${esc(lumos.fmtAgo(r.createdAt))}</time> · ${lumos.fmtBytes(r.bytes)}${imported}</div>${tags}
       </div></article>`;
   }
 
-  function openPlayer(r) {
+  function openModal(html) {
     const m = document.getElementById('modal');
     m.className = 'modal';
     m.hidden = false;
-    m.innerHTML = `<video controls autoplay src="${esc(lumos.fileUrl(r.outputPath))}"></video>`;
-    m.onclick = (e) => { if (e.target === m) closePlayer(); };
+    m.innerHTML = html;
+    m.onclick = (e) => { if (e.target === m) closeModal(); };
   }
-  function closePlayer() {
+  function closeModal() {
     const m = document.getElementById('modal');
     m.hidden = true; m.innerHTML = '';
   }
 
   const libraryActions = {
-    async play(el, id) {
+    async play(id) {
       const d = await lumos.call('library.get', { id });
-      openPlayer(d.summary);
+      openModal(`<video controls autoplay src="${esc(lumos.fileUrl(d.summary.outputPath))}"></video>`);
     },
-    reveal: (el, id) => lumos.call('library.reveal', { id }),
-    rename(el, id) {
-      const t = el.closest('.card').querySelector('.title');
+    reveal: (id) => lumos.call('library.reveal', { id }),
+    rename(id) {
+      const t = cardOf(id)?.querySelector('.title');
+      if (!t) return;
+      const old = items.get(id)?.title ?? t.textContent;
       const input = document.createElement('input');
-      input.type = 'text'; input.value = t.textContent; input.className = 'search'; input.style.width = '100%';
+      input.type = 'text'; input.value = old; input.className = 'rename-input';
+      input.spellcheck = false; input.setAttribute('aria-label', 'Recording name');
       t.replaceWith(input);
+      renaming = true;
       input.focus(); input.select();
       let done = false;
       const finish = async (save) => {
         if (done) return; done = true;
         const title = input.value.trim();
-        if (save && title && title !== t.textContent) {
+        if (save && title && title !== old) {
           try { await lumos.call('library.update', { id, title }); } catch (e) { fail(e); }
         }
+        renaming = false;
         render();
       };
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') finish(true);
+        if (e.key === 'Escape') { e.stopPropagation(); finish(false); }
+      });
       input.addEventListener('blur', () => finish(true));
     },
-    async transcript(el, id) {
+    async transcript(id) {
       let t;
       try {
         t = await lumos.call('transcript.get', { id });
@@ -114,24 +135,13 @@
         await lumos.call('transcript.create', { id });
         return;
       }
-      const m = document.getElementById('modal');
-      m.className = 'modal';
-      m.hidden = false;
-      m.innerHTML = `<pre class="transcript">${esc(t.text.trim())}</pre>`;
-      m.onclick = (e) => { if (e.target === m) closePlayer(); };
+      openModal(`<pre class="transcript">${esc(t.text.trim())}</pre>`);
     },
-    async export(el, id) {
-      const preset = el.value; el.value = '';
-      if (!preset) return;
+    async export(id, preset) {
       toast('Exporting…', false, 60000);
       await lumos.call('export.create', { id, preset });
     },
-    async delete(el, id) {
-      if (el.dataset.armed !== '1') {
-        el.dataset.armed = '1'; el.textContent = 'Really delete?';
-        setTimeout(() => { el.dataset.armed = ''; el.textContent = 'Delete'; }, 3500);
-        return;
-      }
+    async delete(id) {
       await lumos.call('library.delete', { id, confirm: true });
       toast('Moved to the Trash');
     },
@@ -141,16 +151,200 @@
     },
   };
 
+  // ---- right-click menu ------------------------------------------------------
+  // One menu for every card, opened by right-click, the ⋯ button or Shift+F10.
+  // It holds the recording id, not DOM nodes, so a re-render under it is harmless.
+
+  const ctx = document.getElementById('ctx');
+  const sub = document.getElementById('ctx-sub');
+  const menu = { id: null, back: null, armT: 0, closed: null };
+
+  const menuItems = (list) => [...list.querySelectorAll('.ctx-item:not([disabled])')];
+  const focusItem = (list, i) => menuItems(list)[i]?.focus({ preventScroll: true });
+
+  // Put a menu at (x, y); if it would leave the window, end it at (altX, altY) instead.
+  function place(el, x, y, altX = x, altY = y) {
+    el.style.left = '0px'; el.style.top = '0px';
+    const { width: w, height: h } = el.getBoundingClientRect();
+    const m = 8;
+    const flipX = x + w > innerWidth - m, flipY = y + h > innerHeight - m;
+    const left = flipX ? altX - w : x, top = flipY ? altY - h : y;
+    el.style.left = `${Math.max(m, Math.min(left, innerWidth - m - w))}px`;
+    el.style.top = `${Math.max(m, Math.min(top, innerHeight - m - h))}px`;
+    el.style.transformOrigin = `${flipX ? 'right' : 'left'} ${flipY ? 'bottom' : 'top'}`;
+    el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
+  }
+
+  function markCard(id, on) {
+    const c = cardOf(id);
+    if (!c) return;
+    c.classList.toggle('menu-open', on);
+    c.querySelector('.more')?.setAttribute('aria-expanded', String(on));
+  }
+
+  // From the keyboard the first item is lit; from the mouse nothing is until the pointer moves.
+  function openMenu(id, x, y, altX, altY, keyboard = false) {
+    const r = items.get(id);
+    if (!r) return;
+    closeMenu(false);
+    menu.id = id;
+    menu.back = cardOf(id)?.querySelector('.more') || null;
+    ctx.setAttribute('aria-label', r.title);
+    ctx.innerHTML = `<div class="ctx-head">
+        <div class="ctx-title">${esc(r.title)}</div>
+        <div class="ctx-when"><span data-ago="${esc(r.createdAt)}">${esc(lumos.fmtAgo(r.createdAt))}</span> · ${esc(lumos.fmtDate(r.createdAt))}</div>
+      </div>
+      <button class="ctx-item" role="menuitem" data-act="reveal">${ICON.folder}<span>Show in Finder</span></button>
+      <button class="ctx-item" role="menuitem" data-act="rename">${ICON.rename}<span>Rename</span></button>
+      <div class="ctx-sep" role="separator"></div>
+      <button class="ctx-item" role="menuitem" data-act="transcript">${ICON.transcript}<span>${r.hasTranscript ? 'Show Transcript' : 'Transcribe'}</span></button>
+      <button class="ctx-item" role="menuitem" data-act="export" aria-haspopup="menu" aria-expanded="false"${presets.length ? '' : ' disabled'}>${ICON.export}<span>Export</span><span class="chev">${ICON.chevron}</span></button>
+      <div class="ctx-sep" role="separator"></div>
+      <button class="ctx-item danger" role="menuitem" data-act="delete">${ICON.trash}<span>Move to Trash</span></button>`;
+    ctx.hidden = false;
+    place(ctx, x, y, altX, altY);
+    markCard(id, true);
+    if (keyboard) focusItem(ctx, 0); else ctx.focus({ preventScroll: true });
+  }
+
+  function openFromButton(btn, keyboard) {
+    const r = btn.getBoundingClientRect();
+    openMenu(btn.closest('.card').dataset.id, r.left, r.bottom + 4, r.right, r.top - 4, keyboard);
+  }
+
+  function closeMenu(restoreFocus = true) {
+    if (!menu.id) return;
+    closeSub();
+    clearTimeout(menu.armT);
+    ctx.hidden = true; ctx.innerHTML = '';
+    markCard(menu.id, false);
+    const back = menu.back;
+    menu.id = null; menu.back = null;
+    if (restoreFocus && back && document.contains(back)) back.focus();
+  }
+
+  function openSub(focus) {
+    const parent = ctx.querySelector('[data-act="export"]');
+    if (!parent || parent.disabled) return;
+    if (sub.hidden) {
+      sub.innerHTML = presets.map((p) => `<button class="ctx-item" role="menuitem" data-preset="${esc(p.id)}"><span>${esc(p.name)}</span></button>`).join('');
+      sub.hidden = false;
+      const r = parent.getBoundingClientRect();
+      // Line the first preset up with "Export"; open to the left when there is no room on the right.
+      place(sub, r.right + 4, r.top - 5, r.left - 4, r.bottom + 5);
+      parent.setAttribute('aria-expanded', 'true');
+    }
+    if (focus) focusItem(sub, 0);
+  }
+  function closeSub() {
+    if (sub.hidden) return;
+    sub.hidden = true; sub.innerHTML = '';
+    ctx.querySelector('[data-act="export"]')?.setAttribute('aria-expanded', 'false');
+  }
+
+  // Move to Trash asks once more in place: the first click arms it, the second one deletes.
+  function armed(el) {
+    if (el.classList.contains('armed')) return true;
+    el.classList.add('armed');
+    el.querySelector('span').textContent = 'Click again to confirm';
+    clearTimeout(menu.armT);
+    menu.armT = setTimeout(() => {
+      el.classList.remove('armed');
+      el.querySelector('span').textContent = 'Move to Trash';
+    }, 3500);
+    return false;
+  }
+
+  ctx.addEventListener('click', async (e) => {
+    const el = e.target.closest('.ctx-item');
+    if (!el || el.disabled) return;
+    const id = menu.id, act = el.dataset.act;
+    if (act === 'export') { openSub(true); return; }
+    if (act === 'delete' && !armed(el)) return;
+    closeMenu(act !== 'rename');
+    try { await libraryActions[act](id); } catch (err) { fail(err); }
+  });
+  sub.addEventListener('click', async (e) => {
+    const el = e.target.closest('[data-preset]');
+    if (!el) return;
+    const id = menu.id;
+    closeMenu(true);
+    try { await libraryActions.export(id, el.dataset.preset); } catch (err) { fail(err); }
+  });
+
+  // The pointer moves the highlight, so the mouse and the keyboard never show two items lit.
+  const hover = (list) => (e) => {
+    const el = e.target.closest('.ctx-item');
+    if (!el || el.disabled || document.activeElement === el) return;
+    el.focus({ preventScroll: true });
+    if (list === ctx) { if (el.dataset.act === 'export') openSub(false); else closeSub(); }
+  };
+  ctx.addEventListener('pointermove', hover(ctx));
+  sub.addEventListener('pointermove', hover(sub));
+
+  document.addEventListener('keydown', (e) => {
+    if (!menu.id) return;
+    const inSub = sub.contains(document.activeElement);
+    const list = inSub ? sub : ctx;
+    const its = menuItems(list);
+    const i = its.indexOf(document.activeElement);
+    const exportItem = () => ctx.querySelector('[data-act="export"]');
+    switch (e.key) {
+      case 'ArrowDown': focusItem(list, (i + 1) % its.length); break;
+      case 'ArrowUp': focusItem(list, i <= 0 ? its.length - 1 : i - 1); break;
+      case 'Home': focusItem(list, 0); break;
+      case 'End': focusItem(list, its.length - 1); break;
+      case 'ArrowRight':
+        if (inSub || document.activeElement !== exportItem()) return;
+        openSub(true); break;
+      case 'ArrowLeft':
+        if (!inSub) return;
+        closeSub(); exportItem()?.focus(); break;
+      case 'Escape':
+        if (inSub) { closeSub(); exportItem()?.focus(); } else closeMenu(true);
+        break;
+      case 'Tab': closeMenu(true); break;
+      default: return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!menu.id || ctx.contains(e.target) || sub.contains(e.target)) return;
+    // Pressing the ⋯ that opened this menu closes it; the click that follows must not reopen it.
+    const more = e.target.closest('.more');
+    menu.closed = more && more === menu.back ? { btn: more, t: Date.now() } : null;
+    closeMenu(false);
+  }, true);
+  view.addEventListener('scroll', () => closeMenu(false), { passive: true });
+  window.addEventListener('resize', () => closeMenu(false));
+  window.addEventListener('blur', () => closeMenu(false));
+
+  view.addEventListener('contextmenu', (e) => {
+    const c = e.target.closest('.card');
+    if (!c || tab !== 'library' || e.target.closest('input')) return;
+    e.preventDefault();
+    openMenu(c.dataset.id, e.clientX, e.clientY);
+  });
+  view.addEventListener('keydown', (e) => {
+    if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+    const c = e.target.closest('.card');
+    if (!c || e.target.closest('input')) return;
+    e.preventDefault();
+    openFromButton(c.querySelector('.more'), true);
+  });
+
   view.addEventListener('click', async (ev) => {
     const el = ev.target.closest('[data-act]');
-    if (!el || el.tagName === 'SELECT' || tab !== 'library') return;
-    const id = el.closest('.card')?.dataset.id;
-    try { await libraryActions[el.dataset.act](el, id); } catch (e) { fail(e); }
-  });
-  view.addEventListener('change', async (ev) => {
-    const el = ev.target.closest('select[data-act]');
     if (!el || tab !== 'library') return;
-    try { await libraryActions[el.dataset.act](el, el.closest('.card').dataset.id); } catch (e) { fail(e); }
+    if (el.dataset.act === 'menu') {
+      const justClosed = menu.closed && menu.closed.btn === el && Date.now() - menu.closed.t < 500;
+      menu.closed = null;
+      if (!justClosed) openFromButton(el, ev.detail === 0);
+      return;
+    }
+    try { await libraryActions[el.dataset.act](el.closest('.card')?.dataset.id); } catch (e) { fail(e); }
   });
 
   document.getElementById('import').addEventListener('click', async () => {
@@ -162,7 +356,12 @@
     } catch (e) { fail(e); }
   });
   search.addEventListener('input', () => { clearTimeout(search.t); search.t = setTimeout(render, 200); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePlayer(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+
+  // Keep "just now" and "5 minutes ago" true while the window stays open.
+  const tickAgo = () => document.querySelectorAll('[data-ago]').forEach((el) => { el.textContent = lumos.fmtAgo(el.dataset.ago); });
+  setInterval(tickAgo, 30000);
+  window.addEventListener('focus', tickAgo);
 
   // ---- settings ------------------------------------------------------------
 
@@ -269,13 +468,17 @@
 
   // ---- wiring --------------------------------------------------------------
 
-  let rendering = false;
+  // A render asked for mid-render, or while a title is being renamed, runs once afterwards.
+  let rendering = false, renderAgain = false;
   async function render() {
-    if (rendering) return;
+    if (rendering || (renaming && tab === 'library')) { renderAgain = true; return; }
     rendering = true;
     try { await (tab === 'library' ? renderLibrary() : renderSettings()); }
     catch (e) { view.innerHTML = `<div class="notice err">${esc(lumos.errText(e))}</div>`; }
-    finally { rendering = false; }
+    finally {
+      rendering = false;
+      if (renderAgain && !renaming) { renderAgain = false; render(); }
+    }
   }
 
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
