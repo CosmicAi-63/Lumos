@@ -65,7 +65,7 @@
     }
     view.innerHTML = html;
     if (menu.id && !items.has(menu.id)) closeMenu(false);
-    else if (menu.id) markCard(menu.id, true);
+    else if (menu.id) { markCard(menu.id, true); menu.back = cardOf(menu.id)?.querySelector('.more') || null; }
   }
 
   function card(r) {
