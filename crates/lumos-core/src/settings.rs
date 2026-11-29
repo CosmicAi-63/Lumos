@@ -94,8 +94,23 @@ fn validate(s: &Settings) -> ToolResult<()> {
     if ![24, 30, 60].contains(&s.capture.fps) {
         return Err(ToolError::invalid_params("capture.fps must be 24, 30 or 60"));
     }
-    if !["native", "1080p", "1440p", "4k"].contains(&s.capture.max_resolution.as_str()) {
-        return Err(ToolError::invalid_params("capture.maxResolution must be native, 1080p, 1440p or 4k"));
+    if !lumos_model::settings::MAX_RESOLUTIONS.iter().any(|(name, _)| *name == s.capture.max_resolution) {
+        return Err(ToolError::invalid_params("capture.maxResolution must be native, 720p, 1080p, 1440p or 4k"));
+    }
+    if !["hardware", "software"].contains(&s.advanced.encoder.as_str()) {
+        return Err(ToolError::invalid_params("advanced.encoder must be hardware or software"));
+    }
+    if s.advanced.screen_bitrate_kbps.is_some_and(|k| !(1000..=100_000).contains(&k)) {
+        return Err(ToolError::invalid_params("advanced.screenBitrateKbps must be 1000–100000 (or null for automatic)"));
+    }
+    if s.advanced.camera_bitrate_kbps.is_some_and(|k| !(500..=50_000).contains(&k)) {
+        return Err(ToolError::invalid_params("advanced.cameraBitrateKbps must be 500–50000 (or null for automatic)"));
+    }
+    if s.recording.max_duration_minutes.is_some_and(|m| !(1..=1440).contains(&m)) {
+        return Err(ToolError::invalid_params("recording.maxDurationMinutes must be 1–1440 (or null for no limit)"));
+    }
+    if s.recording.min_free_disk_mb > 1_000_000 {
+        return Err(ToolError::invalid_params("recording.minFreeDiskMB must be 0–1000000"));
     }
     if s.recording.countdown_seconds > 10 {
         return Err(ToolError::invalid_params("recording.countdownSeconds must be 0–10"));
@@ -172,21 +187,22 @@ mod tests {
     #[test]
     fn set_get_reset_round_trip() {
         let (d, mut s) = store();
-        let patch = json!({ "storage.saveFolder": "/tmp/x", "capture.fps": 60 });
-        assert_eq!(s.set(patch.as_object().unwrap()).unwrap().len(), 2);
+        let patch = json!({ "storage.saveFolder": "/tmp/x", "capture.fps": 60, "capture.maxResolution": "1080p" });
+        assert_eq!(s.set(patch.as_object().unwrap()).unwrap().len(), 3);
+        assert_eq!(s.get().capture.max_short_side(), Some(1080));
         assert_eq!(s.get_path(Some("capture.fps")).unwrap(), json!(60));
 
         let reloaded = SettingsStore::load(d.path().join("settings.json")).unwrap();
         assert_eq!(reloaded.get().storage.save_folder, "/tmp/x");
 
-        assert_eq!(s.reset(Some("capture")).unwrap(), vec!["capture.fps"]);
+        assert_eq!(s.reset(Some("capture")).unwrap(), vec!["capture.fps", "capture.maxResolution"]);
         assert_eq!(s.reset(None).unwrap(), vec!["storage.saveFolder"]);
     }
 
     #[test]
     fn rejects_bad_patches_without_saving() {
         let (d, mut s) = store();
-        for bad in [json!({ "capture.fps": 25 }), json!({ "nope.x": 1 }), json!({ "capture": {} }), json!({ "capture.fps": "x" })] {
+        for bad in [json!({ "capture.fps": 25 }), json!({ "capture.maxResolution": "8k" }), json!({ "advanced.encoder": "gpu" }), json!({ "advanced.screenBitrateKbps": 10 }), json!({ "recording.maxDurationMinutes": 0 }), json!({ "nope.x": 1 }), json!({ "capture": {} }), json!({ "capture.fps": "x" })] {
             assert_eq!(s.set(bad.as_object().unwrap()).unwrap_err().code, lumos_model::ErrorCode::InvalidParams, "{bad}");
         }
         assert!(!d.path().join("settings.json").exists());

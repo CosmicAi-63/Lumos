@@ -58,6 +58,10 @@
           "kind": "display"
         },
         "fps": 30,
+        "hideDesktopIcons": false,
+        "hideDock": false,
+        "hideMenuBar": false,
+        "hideNotifications": false,
         "highlightClicks": false,
         "maxResolution": "native",
         "showCursor": true
@@ -129,6 +133,7 @@
       "type": "object",
       "properties": {
         "cameraBitrateKbps": {
+          "description": "Camera video bitrate in kbit/s, 500–50000. `null` = automatic (3000).",
           "type": [
             "integer",
             "null"
@@ -147,6 +152,7 @@
           "default": "info"
         },
         "screenBitrateKbps": {
+          "description": "Screen video bitrate in kbit/s, 1000–100000. `null` = automatic from size and frame rate.",
           "type": [
             "integer",
             "null"
@@ -340,12 +346,30 @@
           "default": 30,
           "minimum": 0
         },
+        "hideDesktopIcons": {
+          "description": "Leave things out of screen and area recordings. Window recordings never show them.",
+          "type": "boolean",
+          "default": false
+        },
+        "hideDock": {
+          "type": "boolean",
+          "default": false
+        },
+        "hideMenuBar": {
+          "type": "boolean",
+          "default": false
+        },
+        "hideNotifications": {
+          "type": "boolean",
+          "default": false
+        },
         "highlightClicks": {
+          "description": "Draw a ring where you click (macOS 15 and later).",
           "type": "boolean",
           "default": false
         },
         "maxResolution": {
-          "description": "`native`, `1080p`, `1440p` or `4k`.",
+          "description": "`native`, `720p`, `1080p`, `1440p` or `4k`. Caps the short side of the recording; never upscales.",
           "type": "string",
           "default": "native"
         },

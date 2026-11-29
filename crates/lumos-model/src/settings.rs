@@ -82,21 +82,26 @@ pub struct Capture {
     pub default_source: CaptureSource,
     /// 24, 30 or 60.
     pub fps: u32,
-    /// `native`, `1080p`, `1440p` or `4k`.
+    /// `native`, `720p`, `1080p`, `1440p` or `4k`. Caps the short side of the recording; never upscales.
     pub max_resolution: String,
     pub show_cursor: bool,
+    /// Draw a ring where you click (macOS 15 and later).
     pub highlight_clicks: bool,
+    /// Leave things out of screen and area recordings. Window recordings never show them.
+    pub hide_desktop_icons: bool,
+    pub hide_menu_bar: bool,
+    pub hide_dock: bool,
+    pub hide_notifications: bool,
 }
 
+/// Allowed `capture.maxResolution` values and the short-side cap in pixels each one sets.
+pub const MAX_RESOLUTIONS: [(&str, Option<u32>); 5] =
+    [("native", None), ("720p", Some(720)), ("1080p", Some(1080)), ("1440p", Some(1440)), ("4k", Some(2160))];
+
 impl Capture {
-    /// The `max_resolution` limit as a short-side pixel count; `None` for `native` (or anything unknown).
+    /// Short-side cap in pixels for `max_resolution`, `None` for native or an unknown value.
     pub fn max_short_side(&self) -> Option<u32> {
-        match self.max_resolution.as_str() {
-            "1080p" => Some(1080),
-            "1440p" => Some(1440),
-            "4k" => Some(2160),
-            _ => None,
-        }
+        MAX_RESOLUTIONS.iter().find(|(name, _)| *name == self.max_resolution).and_then(|(_, px)| *px)
     }
 }
 
@@ -108,6 +113,10 @@ impl Default for Capture {
             max_resolution: "native".into(),
             show_cursor: true,
             highlight_clicks: false,
+            hide_desktop_icons: false,
+            hide_menu_bar: false,
+            hide_dock: false,
+            hide_notifications: false,
         }
     }
 }
@@ -325,7 +334,9 @@ impl Default for Jobs {
 pub struct Advanced {
     /// `hardware` or `software`.
     pub encoder: String,
+    /// Screen video bitrate in kbit/s, 1000–100000. `null` = automatic from size and frame rate.
     pub screen_bitrate_kbps: Option<u32>,
+    /// Camera video bitrate in kbit/s, 500–50000. `null` = automatic (3000).
     pub camera_bitrate_kbps: Option<u32>,
     pub log_level: String,
     /// Path to a whisper.cpp `ggml-*.bin` model, used by transcripts when none is passed.

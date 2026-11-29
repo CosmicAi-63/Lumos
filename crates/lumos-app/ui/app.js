@@ -5,6 +5,7 @@
   const view = document.getElementById('view');
   const search = document.getElementById('search');
   let tab = 'library';
+  let section = 'Saving';
   let presets = [];
 
   function toast(text, err = false, ms = 4000) {
@@ -166,10 +167,26 @@
 
   // ---- settings ------------------------------------------------------------
 
-  const text = (path, label, v, hint) => `<label class="f"><span>${label}</span><input type="text" data-path="${path}" value="${esc(v)}">${hint ? `<span class="hint">${hint}</span>` : ''}</label>`;
-  const num = (path, label, v, min, max, step = 1) => `<label class="f"><span>${label}</span><input type="number" data-path="${path}" data-type="number" value="${esc(v)}" min="${min}" max="${max}" step="${step}"></label>`;
-  const check = (path, label, v, hint) => `<label class="check"><input type="checkbox" data-path="${path}" ${v ? 'checked' : ''}> <span>${label}</span></label>${hint ? `<div class="hint">${hint}</div>` : ''}`;
-  const select = (path, label, v, options, type = '') => `<label class="f"><span>${label}</span><select data-path="${path}" ${type ? `data-type="${type}"` : ''}>${options.map(([val, name]) => `<option value="${esc(val)}" ${String(val) === String(v ?? '') ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>`;
+  // Each setting is one row: label (and hint) on the left, control on the right.
+  // Gray fill = pick or press; white with a border = type into it.
+  const fid = (path) => 's-' + path.replace(/\./g, '-');
+  const row = (id, label, control, hint = '', cls = '') => `<div class="set-row ${cls}"><div class="set-label"><label for="${id}">${label}</label>${hint ? `<span class="hint">${hint}</span>` : ''}</div><div class="set-control">${control}</div></div>`;
+  const text = (path, label, v, hint, { placeholder = '', type = '', extra = '' } = {}) => row(fid(path), label,
+    `<input type="text" id="${fid(path)}" data-path="${path}" ${type ? `data-type="${type}"` : ''} placeholder="${esc(placeholder)}" value="${esc(v ?? '')}" spellcheck="false">${extra}`, hint, 'wide');
+  const num = (path, label, v, min, max, step = 1, hint = '') => row(fid(path), label,
+    `<input type="number" id="${fid(path)}" data-path="${path}" data-type="number" value="${esc(v)}" min="${min}" max="${max}" step="${step}">`, hint);
+  const toggle = (path, label, v, hint) => row(fid(path), label,
+    `<input type="checkbox" role="switch" class="switch-input" id="${fid(path)}" data-path="${path}" ${v ? 'checked' : ''}>`, hint);
+  const select = (path, label, v, options, type = '', hint = '') => row(fid(path), label,
+    `<select id="${fid(path)}" data-path="${path}" ${type ? `data-type="${type}"` : ''}>${options.map(([val, name]) => `<option value="${esc(val)}" ${String(val) === String(v ?? '') ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select>`, hint);
+  // Stored in kbit/s, shown in Mbit/s. Empty = automatic (null).
+  const mbps = (path, label, kbps, min, max, hint) => row(fid(path), label,
+    `<div class="unit-field"><input type="number" id="${fid(path)}" data-path="${path}" data-type="mbps" value="${kbps == null ? '' : kbps / 1000}" min="${min}" max="${max}" step="0.5" placeholder="Auto"><span>Mbit/s</span></div>`, hint);
+  // Optional whole numbers: empty = null.
+  const optNum = (path, label, v, min, max, unit, placeholder, hint) => row(fid(path), label,
+    `<div class="unit-field"><input type="number" id="${fid(path)}" data-path="${path}" data-type="optnumber" value="${v ?? ''}" min="${min}" max="${max}" step="1" placeholder="${esc(placeholder)}"><span>${unit}</span></div>`, hint);
+  const pane = (name, body) => `<section class="pane" data-name="${esc(name)}"><h2>${esc(name)}</h2>${body}</section>`;
+  const group = (...rows) => `<div class="group">${rows.join('')}</div>`;
 
   async function renderSettings() {
     const [s, health, cams, mics] = await Promise.all([
@@ -181,61 +198,92 @@
     const dev = (list) => [['', 'System default'], ...list.map((d) => [d.id, d.name])];
     const mcp = JSON.stringify({ mcpServers: { lumos: { command: 'lumos', args: ['mcp'] } } }, null, 2);
     const perms = Object.entries(health.permissions || {}).map(([k, v]) => {
-      const fix = v === 'granted' || k === 'accessibility' ? '' : ` <button class="btn small" data-act="open-pane" data-kind="${esc(k)}">Open settings</button>`;
-      return `<li>${esc(k)}: <b>${esc(v)}</b>${fix}</li>`;
+      const fix = v === 'granted' || k === 'accessibility' ? '' : `<button class="btn small" data-act="open-pane" data-kind="${esc(k)}">Open settings</button>`;
+      return `<div class="set-row"><div class="set-label"><span>${esc(k[0].toUpperCase() + k.slice(1))}</span></div><div class="set-control"><span class="status-pill ${v === 'granted' ? 'ok' : ''}">${esc(v)}</span>${fix}</div></div>`;
     }).join('');
     const paneHint = Object.values(health.permissions || {}).some((v) => v !== 'granted')
-      ? '<div class="hint">Open settings shows Lumos in Finder. Drag it into the list, or press +, and it turns on. Then restart Lumos.</div>' : '';
+      ? '<p class="hint note-below">Open settings shows Lumos in Finder. Drag it into the list, or press +, and it turns on. Then restart Lumos.</p>' : '';
     const problems = health.problems.length
-      ? health.problems.map((p) => `<li><b>${esc(p.code)}</b>: ${esc(p.message)}<div class="hint">Fix: ${esc(p.fix)}</div></li>`).join('')
-      : '<li>No problems found.</li>';
-    const free = health.saveFolder.freeMB != null ? `${Math.round(health.saveFolder.freeMB / 1024)} GB free` : 'free space unknown';
-    view.innerHTML = `<div class="form">
-      <fieldset><legend>Saving</legend>
-        <label class="f"><span>Save recordings to</span><div class="row"><input type="text" data-path="storage.saveFolder" value="${esc(s.storage.saveFolder)}"><button class="btn" data-act="choose-folder">Choose…</button></div>
-          <span class="hint">${free}${health.saveFolder.writable ? '' : ' · this folder is not writable'}</span></label>
-        ${text('storage.fileNameTemplate', 'File name', s.storage.fileNameTemplate, 'Use {title} and {date:%Y-%m-%d %H.%M}.')}
-        ${select('storage.keepSourceTracks', 'Keep source tracks', s.storage.keepSourceTracks, [['never', 'Never (MP4 only, half the space)'], ['always', 'Always (lets you re-edit later)']])}
-      </fieldset>
-      <fieldset><legend>Recording</legend>
-        ${num('recording.countdownSeconds', 'Countdown (seconds)', s.recording.countdownSeconds, 0, 10)}
-        ${select('capture.fps', 'Frame rate', s.capture.fps, [[24, '24 fps'], [30, '30 fps'], [60, '60 fps']], 'number')}
-        ${select('capture.maxResolution', 'Resolution', s.capture.maxResolution, [['native', 'Native (sharpest)'], ['4k', 'Up to 4K'], ['1440p', 'Up to 1440p'], ['1080p', 'Up to 1080p (smallest files)']])}
-        ${check('capture.showCursor', 'Show the cursor', s.capture.showCursor)}
-      </fieldset>
-      <fieldset><legend>Camera</legend>
-        ${check('camera.enabled', 'Record with the camera', s.camera.enabled)}
-        ${select('camera.deviceId', 'Camera', s.camera.deviceId, dev(cams), 'nullable')}
-        ${select('camera.shape', 'Bubble shape', s.camera.shape, [['circle', 'Circle'], ['squircle', 'Squircle'], ['square', 'Square'], ['rect', 'Rectangle']])}
-        ${select('camera.size', 'Bubble size', s.camera.size, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}
-        ${check('camera.mirror', 'Mirror the preview', s.camera.mirror)}
-      </fieldset>
-      <fieldset><legend>Audio</legend>
-        ${check('audio.micEnabled', 'Record the microphone', s.audio.micEnabled)}
-        ${select('audio.micDeviceId', 'Microphone', s.audio.micDeviceId, dev(mics), 'nullable')}
-        ${check('audio.systemAudio', 'Record system audio', s.audio.systemAudio, 'Sound from apps on this Mac, such as a video or a call.')}
-        ${num('audio.micGainDb', 'Microphone volume (dB)', s.audio.micGainDb, -30, 6, 0.5)}
-        ${num('audio.systemGainDb', 'System audio volume (dB)', s.audio.systemGainDb, -30, 6, 0.5)}
-        <div class="hint">The microphone and system audio have separate volumes. 0 dB keeps the level as recorded; −6 dB is half as loud. You can also change them from the menu bar.</div>
-        ${num('audio.syncOffsetMs', 'Audio sync adjustment (ms)', s.audio.syncOffsetMs, -500, 500, 10)}
-        <div class="hint">If sound arrives before the picture, raise this (try 100). If it arrives after, lower it. Applies to new recordings.</div>
-      </fieldset>
-      <fieldset><legend>Transcripts</legend>
-        <label class="f"><span>Whisper model file</span><input type="text" data-path="advanced.whisperModelPath" data-type="nullable" placeholder="/path/to/ggml-medium.bin" value="${esc(s.advanced.whisperModelPath ?? '')}">
-          <span class="hint">A whisper.cpp <code>ggml-*.bin</code> model. Needed for the Transcribe button. Transcription runs on this Mac.</span></label>
-      </fieldset>
-      <fieldset><legend>AI agents and automation</legend>
-        ${check('automation.agentMayStartRecording', 'Let AI agents start recordings', s.automation.agentMayStartRecording, 'A visible indicator always shows while recording, and agents get a countdown of at least 3 seconds.')}
-        ${check('automation.agentMayDelete', 'Let AI agents delete recordings', s.automation.agentMayDelete, 'Deleted recordings go to the Trash.')}
-        ${check('automation.cliIsTrusted', 'Treat the command line as you', s.automation.cliIsTrusted, 'Off: a program running <code>lumos</code> gets the same limits as an AI agent.')}
-        <div><div class="hint" style="margin-bottom:6px">Add this to Claude, Cursor or any MCP client:</div><pre class="code" id="mcp">${esc(mcp)}</pre>
-        <button class="btn small" data-act="copy-mcp" style="margin-top:6px">Copy</button></div>
-      </fieldset>
-      <fieldset><legend>Status</legend>
-        <div class="hint">Capture engine: ${esc(health.backend)} · ${esc(health.ffmpeg || 'ffmpeg not found')}</div>
-        <ul class="health">${perms}</ul>${paneHint}
-        <ul class="health">${problems}</ul>
-      </fieldset></div>`;
+      ? health.problems.map((p) => `<div class="set-row"><div class="set-label"><span>${esc(p.message)}</span><span class="hint">${esc(p.code)} · Fix: ${esc(p.fix)}</span></div></div>`).join('')
+      : '<div class="set-row"><div class="set-label"><span>No problems found</span></div></div>';
+    const free = health.saveFolder.freeMB != null ? `${Math.round(health.saveFolder.freeMB / 1024)} GB free` : 'Free space unknown';
+
+    view.innerHTML = `<div class="settings"><nav class="side" aria-label="Settings sections"></nav><div class="panes">
+      ${pane('Saving', group(
+        text('storage.saveFolder', 'Save recordings to', s.storage.saveFolder, `${free}${health.saveFolder.writable ? '' : ' · this folder is not writable'}`,
+          { extra: '<button class="btn" data-act="choose-folder">Choose…</button>' }),
+        text('storage.fileNameTemplate', 'File name', s.storage.fileNameTemplate, 'Use {title} and {date:%Y-%m-%d %H.%M}.'),
+        select('storage.keepSourceTracks', 'Keep source tracks', s.storage.keepSourceTracks, [['never', 'Never (MP4 only, half the space)'], ['always', 'Always (lets you re-edit later)']]),
+        select('output.afterStop', 'When a recording finishes', s.output.afterStop, [['notify', 'Show “Saved” in the toolbar'], ['reveal', 'Show it in Finder'], ['openLibrary', 'Open the Library'], ['nothing', 'Do nothing']]),
+      ))}
+      ${pane('Recording', `${group(
+        select('capture.maxResolution', 'Quality', s.capture.maxResolution, [['native', 'Native'], ['4k', '4K (2160p)'], ['1440p', '1440p'], ['1080p', '1080p'], ['720p', '720p']], '', 'Lower sizes make smaller files. Never upscales.'),
+        select('capture.fps', 'Frame rate', s.capture.fps, [[24, '24 fps'], [30, '30 fps'], [60, '60 fps']], 'number'),
+        num('recording.countdownSeconds', 'Countdown', s.recording.countdownSeconds, 0, 10, 1, 'Seconds before recording starts.'),
+        optNum('recording.maxDurationMinutes', 'Time limit', s.recording.maxDurationMinutes, 1, 1440, 'min', 'None', 'Stops and saves the recording after this long. Leave empty for no limit.'),
+      )}
+        <h3>Cursor</h3>${group(
+        toggle('capture.showCursor', 'Show the cursor', s.capture.showCursor),
+        toggle('capture.highlightClicks', 'Highlight clicks', s.capture.highlightClicks, 'Shows a ring where you click so viewers can follow along. Needs macOS 15 or later.'),
+      )}
+        <h3>Clean up the screen</h3>${group(
+        toggle('capture.hideDesktopIcons', 'Hide desktop icons', s.capture.hideDesktopIcons, 'Your wallpaper shows instead.'),
+        toggle('capture.hideMenuBar', 'Hide the menu bar', s.capture.hideMenuBar, 'Leaves out the bar at the top of the screen. Needs macOS 14.2 or later.'),
+        toggle('capture.hideDock', 'Hide the Dock', s.capture.hideDock),
+        toggle('capture.hideNotifications', 'Hide notifications', s.capture.hideNotifications, 'Banners and alerts that pop up while you record stay out of the video.'),
+      )}<p class="hint note-below">These only change the video, not your screen. Window recordings never include them.</p>`)}
+      ${pane('Camera', group(
+        toggle('camera.enabled', 'Record with the camera', s.camera.enabled),
+        select('camera.deviceId', 'Camera', s.camera.deviceId, dev(cams), 'nullable'),
+        select('camera.shape', 'Bubble shape', s.camera.shape, [['circle', 'Circle'], ['squircle', 'Squircle'], ['square', 'Square'], ['rect', 'Rectangle']]),
+        select('camera.size', 'Bubble size', s.camera.size, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']]),
+        toggle('camera.mirror', 'Mirror the preview', s.camera.mirror),
+      ))}
+      ${pane('Audio', group(
+        toggle('audio.micEnabled', 'Record the microphone', s.audio.micEnabled),
+        select('audio.micDeviceId', 'Microphone', s.audio.micDeviceId, dev(mics), 'nullable'),
+        toggle('audio.systemAudio', 'Record system audio', s.audio.systemAudio, 'Sound from apps on this Mac, such as a video or a call.'),
+        num('audio.micGainDb', 'Microphone volume', s.audio.micGainDb, -30, 6, 0.5, 'In dB. 0 keeps the level as recorded; −6 is half as loud.'),
+        num('audio.systemGainDb', 'System audio volume', s.audio.systemGainDb, -30, 6, 0.5, 'In dB. You can also change both volumes from the menu bar.'),
+        num('audio.syncOffsetMs', 'Audio sync adjustment', s.audio.syncOffsetMs, -500, 500, 10, 'In ms. If sound arrives before the picture, raise this (try 100); if after, lower it. Applies to new recordings.'),
+      ))}
+      ${pane('Transcripts', group(
+        text('advanced.whisperModelPath', 'Whisper model file', s.advanced.whisperModelPath, 'A whisper.cpp <code>ggml-*.bin</code> model. Needed for the Transcribe button. Transcription runs on this Mac.',
+          { placeholder: '/path/to/ggml-medium.bin', type: 'nullable' }),
+      ))}
+      ${pane('AI agents and automation', group(
+        toggle('automation.agentMayStartRecording', 'Let AI agents start recordings', s.automation.agentMayStartRecording, 'A visible indicator always shows while recording, and agents get a countdown of at least 3 seconds.'),
+        toggle('automation.agentMayDelete', 'Let AI agents delete recordings', s.automation.agentMayDelete, 'Deleted recordings go to the Trash.'),
+        toggle('automation.cliIsTrusted', 'Treat the command line as you', s.automation.cliIsTrusted, 'Off: a program running <code>lumos</code> gets the same limits as an AI agent.'),
+        `<div class="set-block"><div class="set-label"><span>Connect an MCP client</span><span class="hint">Add this to Claude, Cursor or any MCP client.</span></div>
+          <pre class="code" id="mcp">${esc(mcp)}</pre><div><button class="btn" data-act="copy-mcp">Copy</button></div></div>`,
+      ))}
+      ${pane('Status', `${group(perms)}${paneHint}
+        <h3>Problems</h3>${group(problems)}
+        <p class="hint note-below">Capture engine: ${esc(health.backend)} · ${esc(health.ffmpeg || 'ffmpeg not found')}</p>`)}
+      ${pane('Advanced', `<p class="hint pane-intro">How video is compressed and when recording stops on its own. Most people never need to change these. Changes apply to new recordings.</p>${group(
+        select('advanced.encoder', 'Encoder', s.advanced.encoder, [['hardware', 'Hardware'], ['software', 'Software']], '',
+          'The part of the Mac that compresses the video. Hardware uses the built-in video engine: fast, cool and easy on the battery. Software uses the CPU instead; only try it if recordings come out glitchy.'),
+        mbps('advanced.screenBitrateKbps', 'Screen bitrate', s.advanced.screenBitrateKbps, 1, 100,
+          'How much data each second of screen video gets. Higher keeps fast motion and small text sharper but makes bigger files. It is a ceiling: a still screen uses less. Empty is automatic, picked from Quality and frame rate (about 4.5 Mbit/s at 1440p, 30 fps).'),
+        mbps('advanced.cameraBitrateKbps', 'Camera bitrate', s.advanced.cameraBitrateKbps, 0.5, 50,
+          'The same for the camera track. Empty is automatic (1.5 Mbit/s), which suits a 720p face video.'),
+        row(fid('recording.minFreeDiskMB'), 'Low-disk safety stop',
+          `<div class="unit-field"><input type="number" id="${fid('recording.minFreeDiskMB')}" data-path="recording.minFreeDiskMB" data-type="gb" value="${Math.round(s.recording.minFreeDiskMB / 1024 * 10) / 10}" min="0" max="976" step="0.5"><span>GB</span></div>`,
+          'Lumos won\'t start, and stops and saves, when the save folder\'s disk has less free space than this. It keeps a long recording from filling your disk.'),
+      )}`)}
+    </div></div>`;
+    buildSideNav();
+  }
+
+  // One section at a time; the sidebar lists them by title.
+  function buildSideNav() {
+    const panes = [...view.querySelectorAll('.pane')];
+    const names = panes.map((p) => p.dataset.name);
+    if (!names.includes(section)) section = names[0];
+    view.querySelector('.side').innerHTML = names
+      .map((n) => `<button class="side-item" data-section="${esc(n)}" ${n === section ? 'aria-current="page"' : ''}>${esc(n)}</button>`).join('');
+    panes.forEach((p, i) => { p.hidden = names[i] !== section; });
   }
 
   view.addEventListener('change', async (ev) => {
@@ -244,12 +292,22 @@
     let v = el.type === 'checkbox' ? el.checked : el.value;
     if (el.dataset.type === 'number' || el.type === 'number') v = Number(v);
     if (el.dataset.type === 'nullable' && v === '') v = null;
+    if (el.dataset.type === 'optnumber') v = el.value.trim() === '' ? null : Math.round(Number(el.value));
+    if (el.dataset.type === 'gb') v = Math.round(Number(el.value) * 1024);
+    if (el.dataset.type === 'mbps') v = el.value.trim() === '' ? null : Math.round(Number(el.value) * 1000);
     try {
       await lumos.call('settings.set', { patch: { [el.dataset.path]: v } });
       toast('Saved');
     } catch (e) { fail(e); renderSettings(); }
   });
   view.addEventListener('click', async (ev) => {
+    const item = ev.target.closest('.side-item');
+    if (item && tab === 'settings') {
+      section = item.dataset.section;
+      buildSideNav();
+      view.scrollTop = 0;
+      return;
+    }
     const el = ev.target.closest('[data-act]');
     if (!el || tab !== 'settings') return;
     try {
