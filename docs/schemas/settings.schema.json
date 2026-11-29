@@ -21,7 +21,7 @@
         "micGainDb": 0.0,
         "syncOffsetMs": 0,
         "systemAudio": false,
-        "systemGainDb": -6.0
+        "systemGainDb": 0.0
       }
     },
     "automation": {
@@ -108,7 +108,7 @@
       "default": {
         "defaultTitle": "Recording",
         "fileNameTemplate": "{title} — {date:%Y-%m-%d %H.%M}",
-        "keepSourceTracks": "always",
+        "keepSourceTracks": "never",
         "saveFolder": "~/Movies/Lumos",
         "subfolders": "none"
       }
@@ -224,7 +224,7 @@
         "systemGainDb": {
           "type": "number",
           "format": "double",
-          "default": -6.0
+          "default": 0.0
         }
       },
       "additionalProperties": false
@@ -301,11 +301,24 @@
       "additionalProperties": false
     },
     "CameraShape": {
-      "type": "string",
-      "enum": [
-        "circle",
-        "roundedRect",
-        "rect"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "circle",
+            "square"
+          ]
+        },
+        {
+          "description": "Rounded square. Saved by older versions as `roundedRect`.",
+          "type": "string",
+          "const": "squircle"
+        },
+        {
+          "description": "4:3 rectangle.",
+          "type": "string",
+          "const": "rect"
+        }
       ]
     },
     "CameraSize": {
@@ -591,7 +604,7 @@
         "keepSourceTracks": {
           "description": "`always`, `never`, or `days:N`.",
           "type": "string",
-          "default": "always"
+          "default": "never"
         },
         "saveFolder": {
           "description": "Folder new recordings are saved to. `~` expands to the home folder.",

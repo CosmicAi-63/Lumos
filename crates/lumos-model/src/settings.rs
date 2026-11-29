@@ -63,7 +63,7 @@ impl Default for Storage {
             save_folder: "~/Movies/Lumos".into(),
             file_name_template: "{title} — {date:%Y-%m-%d %H.%M}".into(),
             default_title: "Recording".into(),
-            keep_source_tracks: "always".into(),
+            keep_source_tracks: "never".into(),
             subfolders: Subfolders::None,
         }
     }
@@ -125,7 +125,11 @@ impl Default for Capture {
 #[serde(rename_all = "camelCase")]
 pub enum CameraShape {
     Circle,
-    RoundedRect,
+    /// Rounded square. Saved by older versions as `roundedRect`.
+    #[serde(alias = "roundedRect")]
+    Squircle,
+    Square,
+    /// 4:3 rectangle.
     Rect,
 }
 
@@ -202,7 +206,7 @@ pub struct Audio {
 
 impl Default for Audio {
     fn default() -> Self {
-        Self { mic_enabled: true, mic_device_id: None, system_audio: false, mic_gain_db: 0.0, system_gain_db: -6.0, sync_offset_ms: 0 }
+        Self { mic_enabled: true, mic_device_id: None, system_audio: false, mic_gain_db: 0.0, system_gain_db: 0.0, sync_offset_ms: 0 }
     }
 }
 

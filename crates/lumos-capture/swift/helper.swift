@@ -133,6 +133,9 @@ final class Session: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoD
     var cameraBitrate: Int?
     var refresh: Task<Void, Never>?
     var stream: SCStream!
+    // Window sources only: a display-wide, audio-only stream. A window filter captures just that
+    // window's app, so a call or a browser playing in another app would be missing.
+    var audioStream: SCStream?
     var cam: AVCaptureSession?
     var current: Segment?
     var lastScreen: CMSampleBuffer?
@@ -147,6 +150,7 @@ final class Session: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoD
         guard sb.isValid, CMSampleBufferDataIsReady(sb) else { return }
         switch type {
         case .screen:
+            guard s === stream else { return }
             guard let att = (CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
                   let raw = att[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete else { return }
             lastScreen = sb
@@ -182,7 +186,7 @@ final class Session: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoD
         let seg = Segment(t0: t0, screen: try file("screen", "screen", video: true, w: width, h: height, rate: screenBitrate ?? bitrate(width, height, fps)))
         if wantMic { seg.mic = try file("mic", "mic", video: false, ch: 1) }
         if wantSystem { seg.sys = try file("systemAudio", "system", video: false, ch: 2) }
-        if wantCamera { seg.cam = try file("camera", "camera", video: true, w: 1280, h: 720, rate: cameraBitrate ?? 3_000_000) }
+        if wantCamera { seg.cam = try file("camera", "camera", video: true, w: 1280, h: 720, rate: cameraBitrate ?? 1_500_000) }
         q.sync {
             current = seg
             // A still screen sends no frames; seed the segment with the last one so it never starts empty.
@@ -213,12 +217,14 @@ final class Session: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoD
         refresh?.cancel()
         cam?.stopRunning()
         try? await stream?.stopCapture()
+        try? await audioStream?.stopCapture()
     }
 }
 
 func bitrate(_ w: Int, _ h: Int, _ fps: Int) -> Int {
-    // About 0.07 bits per pixel per frame, clamped: 1440p@30 is about 8 Mbit/s.
-    min(40_000_000, max(2_000_000, Int(Double(w * h * fps) * 0.07)))
+    // About 0.04 bits per pixel per frame, clamped. Screen content is mostly flat UI and text, so this keeps
+    // text clean while files stay small: 1080p30 is about 2.5 Mbit/s, a 2880×1800 Retina screen about 6.
+    min(24_000_000, max(1_500_000, Int(Double(w * h * fps) * 0.04)))
 }
 
 // MARK: - Commands
@@ -375,6 +381,10 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
     let mic = cmd["mic"] as? [String: Any]
     let camera = cmd["camera"] as? [String: Any]
     let system = cmd["system"] as? Bool ?? false
+    // Optional limits from settings: the short side in pixels (1080 for "1080p"), and bitrates in bit/s.
+    let maxShortSide = (cmd["maxShortSide"] as? Int).flatMap { $0 > 0 ? Double($0) : nil }
+    let screenBitrate = (cmd["screenBitrate"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+    let cameraBitrate = (cmd["cameraBitrate"] as? Int).flatMap { $0 > 0 ? $0 : nil }
 
     if mic != nil { try await ensureAccess(.audio, "Microphone") }
     if camera != nil { try await ensureAccess(.video, "Camera") }
@@ -392,13 +402,13 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
     let scale = Double(info.pointPixelScale)
     var wpx = (area?.width ?? info.contentRect.width) * scale
     var hpx = (area?.height ?? info.contentRect.height) * scale
-    // Quality setting: shrink so the short side fits (720/1080/1440/2160). Never upscales.
-    if let maxShort = cmd["maxShortSide"] as? Double, maxShort > 0, min(wpx, hpx) > maxShort {
-        let k = maxShort / min(wpx, hpx)
-        wpx *= k; hpx *= k
-    }
     let cap = 3840.0
     if wpx > cap { hpx *= cap / wpx; wpx = cap }
+    if let m = maxShortSide, min(wpx, hpx) > m {
+        let k = m / min(wpx, hpx)
+        wpx *= k
+        hpx *= k
+    }
 
     let s = Session(dir: dir, fps: fps)
     s.width = even(wpx)
@@ -407,8 +417,8 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
     s.wantSystem = system
     s.wantCamera = camera != nil
     s.softwareEncoder = (cmd["encoder"] as? String) == "software"
-    s.screenBitrate = cmd["screenBitrate"] as? Int
-    s.cameraBitrate = cmd["cameraBitrate"] as? Int
+    s.screenBitrate = screenBitrate
+    s.cameraBitrate = cameraBitrate
 
     let cfg = SCStreamConfiguration()
     cfg.width = s.width
@@ -419,7 +429,9 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
     cfg.showsCursor = cmd["showCursor"] as? Bool ?? true
     if #available(macOS 15.0, *) { cfg.showMouseClicks = cmd["highlightClicks"] as? Bool ?? false }
     cfg.queueDepth = 6
-    cfg.capturesAudio = system
+    let separateAudio = system && (source["kind"] as? String) == "window"
+    cfg.capturesAudio = system && !separateAudio
+    cfg.excludesCurrentProcessAudio = true
     cfg.sampleRate = 48000
     cfg.channelCount = 2
     if mic != nil {
@@ -432,7 +444,23 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
 
     s.stream = SCStream(filter: filter, configuration: cfg, delegate: s)
     try s.stream.addStreamOutput(s, type: .screen, sampleHandlerQueue: s.q)
-    if system { try s.stream.addStreamOutput(s, type: .audio, sampleHandlerQueue: s.q) }
+    if system && !separateAudio { try s.stream.addStreamOutput(s, type: .audio, sampleHandlerQueue: s.q) }
+    if separateAudio {
+        guard let d = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
+            throw Fail(code: "NOT_FOUND", message: "no display to capture system audio from")
+        }
+        let acfg = SCStreamConfiguration()
+        acfg.width = 2
+        acfg.height = 2
+        acfg.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+        acfg.capturesAudio = true
+        acfg.excludesCurrentProcessAudio = true
+        acfg.sampleRate = 48000
+        acfg.channelCount = 2
+        let a = SCStream(filter: SCContentFilter(display: d, excludingApplications: [], exceptingWindows: []), configuration: acfg, delegate: s)
+        try a.addStreamOutput(s, type: .audio, sampleHandlerQueue: s.q)
+        s.audioStream = a
+    }
     if mic != nil, #available(macOS 15.0, *) { try s.stream.addStreamOutput(s, type: .microphone, sampleHandlerQueue: s.q) }
 
     var tracks: [[String: Any]] = [["kind": "screen", "codec": "h264"]]
@@ -459,7 +487,9 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
 
     do {
         try await s.stream.startCapture()
+        try await s.audioStream?.startCapture()
     } catch {
+        try? await s.stream.stopCapture()
         throw Fail(code: "BACKEND_ERROR", message: "cannot start capture: \(error.localizedDescription)")
     }
     s.cam?.startRunning()

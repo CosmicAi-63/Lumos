@@ -213,7 +213,7 @@
         text('storage.saveFolder', 'Save recordings to', s.storage.saveFolder, `${free}${health.saveFolder.writable ? '' : ' · this folder is not writable'}`,
           { extra: '<button class="btn" data-act="choose-folder">Choose…</button>' }),
         text('storage.fileNameTemplate', 'File name', s.storage.fileNameTemplate, 'Use {title} and {date:%Y-%m-%d %H.%M}.'),
-        select('storage.keepSourceTracks', 'Keep source tracks', s.storage.keepSourceTracks, [['always', 'Always'], ['never', 'Never (MP4 only)']], '', 'Keeping them lets you re-edit later.'),
+        select('storage.keepSourceTracks', 'Keep source tracks', s.storage.keepSourceTracks, [['never', 'Never (MP4 only, half the space)'], ['always', 'Always (lets you re-edit later)']]),
         select('output.afterStop', 'When a recording finishes', s.output.afterStop, [['notify', 'Show “Saved” in the toolbar'], ['reveal', 'Show it in Finder'], ['openLibrary', 'Open the Library'], ['nothing', 'Do nothing']]),
       ))}
       ${pane('Recording', `${group(
@@ -235,15 +235,16 @@
       ${pane('Camera', group(
         toggle('camera.enabled', 'Record with the camera', s.camera.enabled),
         select('camera.deviceId', 'Camera', s.camera.deviceId, dev(cams), 'nullable'),
-        select('camera.shape', 'Bubble shape', s.camera.shape, [['circle', 'Circle'], ['roundedRect', 'Rounded'], ['rect', 'Rectangle']]),
+        select('camera.shape', 'Bubble shape', s.camera.shape, [['circle', 'Circle'], ['squircle', 'Squircle'], ['square', 'Square'], ['rect', 'Rectangle']]),
         select('camera.size', 'Bubble size', s.camera.size, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']]),
         toggle('camera.mirror', 'Mirror the preview', s.camera.mirror),
       ))}
       ${pane('Audio', group(
         toggle('audio.micEnabled', 'Record the microphone', s.audio.micEnabled),
         select('audio.micDeviceId', 'Microphone', s.audio.micDeviceId, dev(mics), 'nullable'),
-        num('audio.micGainDb', 'Microphone gain', s.audio.micGainDb, -20, 20, 0.5, 'In dB.'),
-        toggle('audio.systemAudio', 'Record system audio', s.audio.systemAudio, 'Needs macOS 13 or later.'),
+        toggle('audio.systemAudio', 'Record system audio', s.audio.systemAudio, 'Sound from apps on this Mac, such as a video or a call.'),
+        num('audio.micGainDb', 'Microphone volume', s.audio.micGainDb, -30, 6, 0.5, 'In dB. 0 keeps the level as recorded; −6 is half as loud.'),
+        num('audio.systemGainDb', 'System audio volume', s.audio.systemGainDb, -30, 6, 0.5, 'In dB. You can also change both volumes from the menu bar.'),
         num('audio.syncOffsetMs', 'Audio sync adjustment', s.audio.syncOffsetMs, -500, 500, 10, 'In ms. If sound arrives before the picture, raise this (try 100); if after, lower it. Applies to new recordings.'),
       ))}
       ${pane('Transcripts', group(
@@ -264,9 +265,9 @@
         select('advanced.encoder', 'Encoder', s.advanced.encoder, [['hardware', 'Hardware'], ['software', 'Software']], '',
           'The part of the Mac that compresses the video. Hardware uses the built-in video engine: fast, cool and easy on the battery. Software uses the CPU instead; only try it if recordings come out glitchy.'),
         mbps('advanced.screenBitrateKbps', 'Screen bitrate', s.advanced.screenBitrateKbps, 1, 100,
-          'How much data each second of screen video gets. Higher keeps fast motion and small text sharper but makes bigger files. It is a ceiling: a still screen uses less. Empty is automatic, picked from Quality and frame rate (about 8 Mbit/s at 1440p, 30 fps).'),
+          'How much data each second of screen video gets. Higher keeps fast motion and small text sharper but makes bigger files. It is a ceiling: a still screen uses less. Empty is automatic, picked from Quality and frame rate (about 4.5 Mbit/s at 1440p, 30 fps).'),
         mbps('advanced.cameraBitrateKbps', 'Camera bitrate', s.advanced.cameraBitrateKbps, 0.5, 50,
-          'The same for the camera track. Empty is automatic (3 Mbit/s), which suits a 720p face video.'),
+          'The same for the camera track. Empty is automatic (1.5 Mbit/s), which suits a 720p face video.'),
         row(fid('recording.minFreeDiskMB'), 'Low-disk safety stop',
           `<div class="unit-field"><input type="number" id="${fid('recording.minFreeDiskMB')}" data-path="recording.minFreeDiskMB" data-type="gb" value="${Math.round(s.recording.minFreeDiskMB / 1024 * 10) / 10}" min="0" max="976" step="0.5"><span>GB</span></div>`,
           'Lumos won\'t start, and stops and saves, when the save folder\'s disk has less free space than this. It keeps a long recording from filling your disk.'),
