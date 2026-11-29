@@ -67,7 +67,21 @@
     lumos.invoke(on ? 'show_window' : 'hide_window', { label }).catch(() => { shown[label] = null; });
   }
 
+  // A press on the toolbar takes focus from the popover, which closes it and re-renders this pill
+  // before the button is released. Rebuilding the buttons mid-press swallowed that first click, so
+  // while a button is held, hold off on rebuilding until it is released.
+  let pressing = false;
+  let renderPending = false;
+  let lastHtml = null;
+  pill.addEventListener('pointerdown', () => { pressing = true; });
+  addEventListener('pointerup', () => {
+    pressing = false;
+    if (renderPending) { renderPending = false; setTimeout(render, 0); }
+  });
+  addEventListener('blur', () => { pressing = false; if (renderPending) { renderPending = false; render(); } });
+
   function render() {
+    if (pressing) { renderPending = true; return; }
     const s = st.state;
     const saving = (st.pendingFinalize || []).length > 0;
     const idle = s === 'idle' || s === 'failed';
@@ -108,7 +122,8 @@
     } else {
       html += `<span class="spin" aria-hidden="true"></span><span class="status" data-tauri-drag-region>${s === 'discarding' ? 'Discarding…' : 'Working…'}</span>`;
     }
-    pill.innerHTML = html;
+    // Only touch the buttons when something visible changed.
+    if (html !== lastHtml) { pill.innerHTML = html; lastHtml = html; }
     if (s === 'countdown') tickCountdown();
 
     // The toolbar and face bubble exist only while they have something to show.
