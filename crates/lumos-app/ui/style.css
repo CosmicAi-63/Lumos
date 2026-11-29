@@ -327,24 +327,43 @@ body.menu { padding: 12px; height: auto; }
 }
 
 /* ---- speaker notes ---- */
-body.notes { padding: 12px; overflow: hidden; }
-.notes-card { position: relative; height: 100%; display: flex; flex-direction: column; background: rgba(250,247,243,.97); border-radius: 16px;
-  box-shadow: 0 14px 40px rgba(40,24,10,.22), 0 0 0 1px rgba(40,24,10,.08); overflow: hidden; transform-origin: top center; }
+/* The thin transparent margin is only room for the card's shadow. */
+body.notes { padding: 6px; overflow: hidden; }
+.notes-card { position: relative; height: 100%; display: flex; flex-direction: column; background: rgba(251,249,246,.97); border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(40,24,10,.16), 0 0 0 1px rgba(40,24,10,.08); overflow: hidden; transform-origin: top center; }
 .notes-card.enter { animation: pop-in var(--duration-fast) var(--ease-smooth-out) both; }
-.notes-head { display: flex; align-items: center; gap: 7px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); cursor: grab; }
-.notes-head b { font-size: 13px; }
+.notes-head { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); cursor: grab; }
+.notes-head:active { cursor: grabbing; }
+.notes-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 650; letter-spacing: -.005em; }
 .notes-icon { color: var(--accent); flex: none; }
-.notes-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 10%, #fff); color: var(--accent-text); font-size: 11px; font-weight: 600; }
-.notes-badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.icon-btn.small { width: 26px; height: 26px; border-radius: 7px; }
-.icon-btn .aa { font-size: 13px; font-weight: 700; line-height: 1; }
-#smaller .aa { font-size: 11px; }
-.icon-btn:has(.aa) { display: inline-flex; align-items: center; justify-content: center; gap: 1px; }
-.notes-card textarea { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: 0; background: transparent; padding: 14px 16px 22px; color: var(--ink);
+.notes-private { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.notes-private svg { flex: none; }
+.notes-head .spacer { flex: 1; align-self: stretch; }
+.notes-size { display: inline-flex; padding: 2px; border-radius: 8px; background: rgba(40,24,10,.05); }
+.notes-size button, .notes-close { display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted);
+  transition: background-color var(--duration-quick) var(--ease-out), color var(--duration-quick) var(--ease-out), transform var(--duration-quick) var(--ease-smooth-out); }
+.notes-size button:hover { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(40,24,10,.08); }
+.notes-close { width: 26px; height: 26px; border-radius: 7px; }
+.notes-close:hover { background: rgba(40,24,10,.07); color: var(--ink); }
+.notes-size button:active, .notes-close:active { transform: scale(.9); }
+.aa { font-weight: 700; line-height: 1; }
+.aa.sm { font-size: 10px; }
+.aa.lg { font-size: 14px; }
+@media (max-width: 300px) { .notes-private { display: none; } }
+.notes-card textarea { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: 0; background: transparent; padding: 12px 14px 18px; color: var(--ink);
   font: 16px/1.55 var(--font); -webkit-user-select: text; user-select: text; transition: font-size var(--duration-fast) var(--ease-smooth-out); }
 .notes-card textarea::placeholder { color: #a5a09a; }
-.notes-grip { position: absolute; right: 3px; bottom: 3px; width: 14px; height: 14px; cursor: nwse-resize;
-  background: linear-gradient(135deg, transparent 0 55%, #cfc8bf 55% 62%, transparent 62% 72%, #cfc8bf 72% 79%, transparent 79%); border-radius: 0 0 12px 0; }
+/* Resize strips along the window edges (over the shadow margin and the card's rim), above the card. */
+.rz { position: fixed; z-index: 5; }
+.rz.n, .rz.s { left: 18px; right: 18px; height: 10px; cursor: ns-resize; }
+.rz.n { top: 0; } .rz.s { bottom: 0; }
+.rz.e, .rz.w { top: 18px; bottom: 18px; width: 10px; cursor: ew-resize; }
+.rz.e { right: 0; } .rz.w { left: 0; }
+.rz.ne, .rz.nw, .rz.se, .rz.sw { width: 16px; height: 16px; }
+.rz.ne { top: 0; right: 0; cursor: nesw-resize; } .rz.sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.rz.nw { top: 0; left: 0; cursor: nwse-resize; } .rz.se { bottom: 0; right: 0; cursor: nwse-resize; }
+.notes-grip { position: absolute; right: 4px; bottom: 4px; width: 10px; height: 10px; pointer-events: none; opacity: .55;
+  background: radial-gradient(circle, #b9b1a7 1.1px, transparent 1.3px) 0 0 / 5px 5px; -webkit-mask: linear-gradient(135deg, transparent 50%, #000 50%); mask: linear-gradient(135deg, transparent 50%, #000 50%); }
 @media (prefers-reduced-motion: reduce) { .notes-card, .notes-card * { animation: none !important; transition: none !important; } }
 
 /* ---- bubble ---- */
