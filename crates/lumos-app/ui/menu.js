@@ -52,7 +52,22 @@
   const mainDisplay = () => devices.displays.find((d) => d.main) || devices.displays[0];
   const displayName = (id) => (devices.displays.find((d) => d.id === id) || mainDisplay() || { name: 'Main display' }).name;
   const kind = () => (prefs.source && prefs.source.kind) || 'display';
-  const setPref = (k, v) => { prefs[k] = v; store.set(k, v); };
+  // What a recording starts with. Kept current in localStorage as 'lastStart' on every change, so
+  // the toolbar's Record button always uses the popover's latest choices.
+  function startParams() {
+    const params = {
+      camera: { enabled: prefs.camOn, deviceId: prefs.camOn ? prefs.camId : null },
+      mic: { enabled: prefs.micOn, deviceId: prefs.micOn ? prefs.micId : null },
+      systemAudio: audio.systemAudio,
+    };
+    const s = prefs.source;
+    if (s && s.kind === 'display') params.source = { kind: 'display', displayId: s.displayId };
+    else if (s && s.kind === 'window') params.source = { kind: 'window', windowId: s.windowId };
+    else if (s && s.kind === 'area') params.source = { kind: 'area', displayId: 'main', rect: s.rect };
+    return params;
+  }
+  const saveStart = () => localStorage.setItem('lastStart', JSON.stringify(startParams()));
+  const setPref = (k, v) => { prefs[k] = v; store.set(k, v); saveStart(); };
   const $ = (sel) => card.querySelector(sel);
   const $$ = (sel) => card.querySelectorAll(sel);
 
@@ -272,10 +287,8 @@
     render();
   }
 
-  async function syncBubble() {
-    try { await lumos.invoke(prefs.camOn && cardVisible() ? 'show_window' : 'hide_window', { label: 'bubble' }); } catch (_) {}
-  }
-  const cardVisible = () => document.visibilityState === 'visible';
+  // The camera bubble is shown and hidden only by the toolbar (toolbar.js), which follows 'camOn'
+  // in localStorage. Two windows driving it used to leave it hidden for recordings started there.
   const saveAudio = (patch) => lumos.call('settings.set', { patch });
 
   // Close the open list after a pick, letting the check mark land first.
@@ -309,7 +322,6 @@
       const key = k === 'cam' ? 'camOn' : 'micOn';
       setPref(key, !prefs[key]);
       update();
-      if (k === 'cam') syncBubble();
     },
     pick(b) {
       const { list: k, id } = b.dataset;
@@ -317,7 +329,7 @@
       else { setPref(k === 'cam' ? 'camId' : 'micId', id); setPref(k === 'cam' ? 'camOn' : 'micOn', true); }
       update();
       // The microphone panel also holds its volume, so it stays open after a pick.
-      if (k === 'cam') { closeSoon(); syncBubble(); }
+      if (k === 'cam') closeSoon();
     },
     'pick-display'(b) {
       setPref('source', { kind: 'display', displayId: b.dataset.id });
@@ -349,16 +361,7 @@
       if (go) { go.disabled = true; go.querySelector('.go-label').textContent = 'Starting…'; }
       update();
       try {
-        const params = {
-          camera: { enabled: prefs.camOn, deviceId: prefs.camOn ? prefs.camId : null },
-          mic: { enabled: prefs.micOn, deviceId: prefs.micOn ? prefs.micId : null },
-          systemAudio: audio.systemAudio,
-        };
-        const s = prefs.source;
-        if (s && s.kind === 'display') params.source = { kind: 'display', displayId: s.displayId };
-        else if (s && s.kind === 'window') params.source = { kind: 'window', windowId: s.windowId };
-        else if (s && s.kind === 'area') params.source = { kind: 'area', displayId: 'main', rect: s.rect };
-        // The toolbar's restart button starts again with these.
+        const params = startParams();
         localStorage.setItem('lastStart', JSON.stringify(params));
         await lumos.invoke('hide_window', { label: 'menu' });
         rec = await lumos.call('recording.start', params);
@@ -408,22 +411,17 @@
     else if (ev.type === 'recorder.tick') { rec.elapsedUs = ev.data.elapsedUs; const t = $('.live .time'); if (t) t.textContent = lumos.fmtClock(rec.elapsedUs); }
   });
 
-  // Each time the popover opens: reload devices, permissions and settings, play the entrance, and
-  // preview the camera bubble.
+  // Each time the popover opens: reload devices, permissions and settings, and play the entrance.
   function enter() {
     card.classList.remove('enter');
     void card.offsetWidth;
     card.classList.add('enter');
   }
-  window.addEventListener('focus', () => { open = null; err = null; enter(); refresh().then(syncBubble); });
-  window.addEventListener('blur', async () => {
-    const st = await lumos.call('recording.status').catch(() => rec);
-    if (st.state === 'idle' || st.state === 'failed') lumos.invoke('hide_window', { label: 'bubble' }).catch(() => {});
-  });
+  window.addEventListener('focus', () => { open = null; err = null; enter(); refresh().then(saveStart); });
 
   new ResizeObserver(sizeWindow).observe(card);
 
   render();
   enter();
-  refresh();
+  refresh().then(saveStart);
 })();
