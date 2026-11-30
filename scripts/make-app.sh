@@ -56,3 +56,6 @@ PLIST
 codesign --force -s - -i dev.lumos.app.helper "$APP/Contents/MacOS/lumos-capture-helper"
 codesign --force -s - -r='designated => identifier "dev.lumos.app"' "$APP"
 echo "Built $APP"
+# Register the fresh bundle so Spotlight and Launch Services find it (it is recreated on every build).
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true
+mdimport "$APP" >/dev/null 2>&1 || true

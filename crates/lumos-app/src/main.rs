@@ -37,6 +37,7 @@ fn windows_changed(app: &AppHandle) {
         "menu": visible("menu"),
         "notes": visible("notes"),
         "mainFocused": MAIN_FOCUSED.load(Ordering::SeqCst) && visible("main"),
+        "mainVisible": visible("main"),
     });
     let _ = app.emit_to("toolbar", "windows-changed", payload);
 }
@@ -125,15 +126,77 @@ fn show_window(app: AppHandle, label: String) -> Result<(), String> {
             let _ = menu.set_focus();
         }
     }
+    if label == "bubble" {
+        let _ = app.emit_to("bubble", "bubble-visible", true);
+    }
     windows_changed(&app);
     Ok(())
 }
 
 #[tauri::command]
+fn is_window_visible(app: AppHandle, label: String) -> bool {
+    app.get_webview_window(&label).and_then(|w| w.is_visible().ok()).unwrap_or(false)
+}
+
+#[tauri::command]
 fn hide_window(app: AppHandle, label: String) -> Result<(), String> {
     app.get_webview_window(&label).ok_or_else(|| format!("no window '{label}'"))?.hide().map_err(|e| e.to_string())?;
+    if label == "bubble" {
+        let _ = app.emit_to("bubble", "bubble-visible", false);
+    }
     windows_changed(&app);
     Ok(())
+}
+
+/// The mouse pointer and the face bubble's window, in points. The bubble polls this to know when it is
+/// hovered (a floating panel that is not the active window gets no reliable mouse-move events) and
+/// whether the user is dragging the window around.
+#[tauri::command]
+fn debug_log(line: String) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/lumos-bubble.log") {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+#[tauri::command]
+fn pointer_state(app: AppHandle) -> Result<Value, String> {
+    let w = app.get_webview_window("bubble").ok_or("no bubble")?;
+    let f = w.scale_factor().map_err(|e| e.to_string())?;
+    let c = app.cursor_position().map_err(|e| e.to_string())?;
+    let p = w.outer_position().map_err(|e| e.to_string())?;
+    let s = w.outer_size().map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "x": c.x / f, "y": c.y / f,
+        "win": { "x": p.x as f64 / f, "y": p.y as f64 / f, "w": s.width as f64 / f, "h": s.height as f64 / f },
+    }))
+}
+
+/// A window's position and size in points, plus the usable area (no menu bar or Dock) of its display.
+#[tauri::command]
+fn get_window_frame(app: AppHandle, label: String) -> Result<Value, String> {
+    let w = app.get_webview_window(&label).ok_or_else(|| format!("no window '{label}'"))?;
+    let f = w.scale_factor().map_err(|e| e.to_string())?;
+    let p = w.outer_position().map_err(|e| e.to_string())?;
+    let s = w.outer_size().map_err(|e| e.to_string())?;
+    let area = w.current_monitor().ok().flatten().map(|m| {
+        let a = m.work_area();
+        serde_json::json!({ "x": a.position.x as f64 / f, "y": a.position.y as f64 / f, "w": a.size.width as f64 / f, "h": a.size.height as f64 / f })
+    });
+    Ok(serde_json::json!({ "x": p.x as f64 / f, "y": p.y as f64 / f, "w": s.width as f64 / f, "h": s.height as f64 / f, "area": area }))
+}
+
+/// Move and resize a window in one step, in points, and report the frame it actually ended up with
+/// (macOS can nudge a window that hangs off the screen). The face bubble animates through this every frame.
+#[tauri::command]
+fn set_window_frame(app: AppHandle, label: String, x: f64, y: f64, w: f64, h: f64) -> Result<Value, String> {
+    let win = app.get_webview_window(&label).ok_or_else(|| format!("no window '{label}'"))?;
+    win.set_size(LogicalSize::new(w.clamp(40.0, 4000.0), h.clamp(40.0, 4000.0))).map_err(|e| e.to_string())?;
+    win.set_position(LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    let f = win.scale_factor().map_err(|e| e.to_string())?;
+    let p = win.outer_position().map_err(|e| e.to_string())?;
+    let s = win.outer_size().map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "x": p.x as f64 / f, "y": p.y as f64 / f, "w": s.width as f64 / f, "h": s.height as f64 / f }))
 }
 
 #[tauri::command]
@@ -248,13 +311,45 @@ fn raise_above_overlays(w: &tauri::WebviewWindow) {
         fn sel_registerName(name: *const c_char) -> *const c_void;
         fn objc_msgSend();
     }
-    // NSFloatingWindowLevel is 3; always-on-top windows use it.
-    const ABOVE_FLOATING: isize = 4;
+    // NSFloatingWindowLevel is 3 (always-on-top windows, the drawing overlay). NSStatusWindowLevel (25)
+    // is above them, and above full-screen app windows.
+    const ABOVE_FLOATING: isize = 25;
     let Ok(ns) = w.ns_window() else { return };
     // SAFETY: `ns` is this window's live NSWindow, and `setLevel:` takes one NSInteger and returns nothing.
     unsafe {
         let send: unsafe extern "C" fn(*mut c_void, *const c_void, isize) = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
         send(ns, sel_registerName(c"setLevel:".as_ptr()), ABOVE_FLOATING);
+        // Follow the user across every desktop, including full-screen apps, without being re-created:
+        // canJoinAllSpaces | stationary | fullScreenAuxiliary.
+        const ALL_SPACES: usize = (1 << 0) | (1 << 4) | (1 << 8);
+        let set_behavior: unsafe extern "C" fn(*mut c_void, *const c_void, usize) = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        set_behavior(ns, sel_registerName(c"setCollectionBehavior:".as_ptr()), ALL_SPACES);
+    }
+}
+
+#[cfg(target_os = "macos")]
+tauri_nspanel::tauri_panel! {
+    panel!(OverlayPanel {
+        config: {
+            can_become_key_window: false,
+            is_floating_panel: true
+        }
+    })
+}
+
+/// Turn the toolbar / face bubble window into a non-activating NSPanel that joins every Space,
+/// including another app's full-screen one. A plain NSWindow cannot do that. Main thread only.
+#[cfg(target_os = "macos")]
+fn make_overlay_panel(w: &tauri::WebviewWindow) {
+    use tauri_nspanel::{CollectionBehavior, StyleMask, WebviewWindowExt};
+    match w.to_panel::<OverlayPanel>() {
+        Ok(panel) => {
+            // Above ordinary always-on-top windows (the drawing overlay) and full-screen app windows.
+            panel.set_level(25);
+            let _ = panel.add_style_mask(StyleMask::empty().nonactivating_panel().into());
+            panel.set_collection_behavior(CollectionBehavior::new().full_screen_auxiliary().can_join_all_spaces().into());
+        }
+        Err(e) => eprintln!("could not make '{}' a panel: {e:?}", w.label()),
     }
 }
 
@@ -359,9 +454,12 @@ fn main() {
     let me = ClientInfo { kind: ClientKind::Ui, name: "lumos-app".into(), version: env!("CARGO_PKG_VERSION").into() };
     let app_state = Arc::new(App { engine: engine.clone(), me, paths, quitting: AtomicBool::new(false) });
 
-    let built = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+    let built = builder
         .manage(app_state.clone())
-        .invoke_handler(tauri::generate_handler![call, show_window, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_path, open_privacy_pane, quit])
+        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, debug_log, get_window_frame, set_window_frame, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_path, open_privacy_pane, quit])
         .setup(move |app| {
             // Lumos lives in the menu bar: no Dock icon, no Dock bounce.
             app.set_activation_policy(ActivationPolicy::Accessory);
@@ -420,6 +518,10 @@ fn main() {
             for label in ["toolbar", "bubble", "notes"] {
                 if let Some(w) = app.get_webview_window(label) {
                     raise_above_overlays(&w);
+                    // The toolbar and face bubble must also float over other apps' full-screen Spaces.
+                    if label != "notes" {
+                        make_overlay_panel(&w);
+                    }
                 }
             }
             // The vertical toolbar starts on the left edge of the main display, vertically centered.

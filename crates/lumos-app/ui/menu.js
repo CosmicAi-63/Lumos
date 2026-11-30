@@ -272,10 +272,9 @@
     render();
   }
 
-  async function syncBubble() {
-    try { await lumos.invoke(prefs.camOn && cardVisible() ? 'show_window' : 'hide_window', { label: 'bubble' }); } catch (_) {}
-  }
-  const cardVisible = () => document.visibilityState === 'visible';
+  // The toolbar window owns the camera bubble (it stays up across desktops); a camera toggle here
+  // reaches it through the shared 'camOn' preference.
+  async function syncBubble() {}
   const saveAudio = (patch) => lumos.call('settings.set', { patch });
 
   // Close the open list after a pick, letting the check mark land first.
@@ -416,10 +415,7 @@
     card.classList.add('enter');
   }
   window.addEventListener('focus', () => { open = null; err = null; enter(); refresh().then(syncBubble); });
-  window.addEventListener('blur', async () => {
-    const st = await lumos.call('recording.status').catch(() => rec);
-    if (st.state === 'idle' || st.state === 'failed') lumos.invoke('hide_window', { label: 'bubble' }).catch(() => {});
-  });
+  // The camera bubble is not tied to the popover: opening or closing it never touches the bubble.
 
   new ResizeObserver(sizeWindow).observe(card);
 
