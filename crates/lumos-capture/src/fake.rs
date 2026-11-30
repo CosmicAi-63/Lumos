@@ -8,7 +8,7 @@ use lumos_model::manifest::TrackKind;
 use lumos_model::sources::{CaptureSource, Device, Display, PermissionState, PermissionStatus, Rect};
 use lumos_model::{ToolError, ToolResult};
 
-use crate::{CaptureBackend, CaptureSession, SegmentOutput, SessionConfig, TrackInfo, segment_file};
+use crate::{CaptureBackend, CaptureSession, MicMonitor, SegmentOutput, SessionConfig, TrackInfo, segment_file};
 
 #[derive(Default)]
 pub struct FakeBackend;
@@ -19,6 +19,9 @@ const DISPLAY_ID: &str = "fake-1";
 impl CaptureBackend for FakeBackend {
     fn name(&self) -> &'static str {
         "fake"
+    }
+    async fn monitor_mic(&self, _device: Option<String>) -> ToolResult<Box<dyn MicMonitor>> {
+        Ok(Box::new(FakeMonitor))
     }
     fn can_record(&self) -> bool {
         true
@@ -110,4 +113,15 @@ impl CaptureSession for FakeSession {
     async fn close(self: Box<Self>) -> ToolResult<()> {
         Ok(())
     }
+}
+
+/// A steady half-level mic check.
+struct FakeMonitor;
+
+#[async_trait::async_trait]
+impl MicMonitor for FakeMonitor {
+    fn take_levels(&mut self) -> Vec<f32> {
+        vec![0.5]
+    }
+    async fn stop(self: Box<Self>) {}
 }

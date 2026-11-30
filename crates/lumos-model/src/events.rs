@@ -20,6 +20,9 @@ impl Event {
 pub const RECORDER_STATE_CHANGED: &str = "recorder.stateChanged";
 pub const RECORDER_TICK: &str = "recorder.tick";
 pub const RECORDER_WARNING: &str = "recorder.warning";
+/// Mic levels for a live meter, every 100 ms while recording. Kept out of `recorder.` so
+/// subscribers to recorder events don't get ten a second.
+pub const AUDIO_LEVEL: &str = "audio.level";
 pub const RECORDING_READY: &str = "recording.ready";
 pub const RECORDING_FAILED: &str = "recording.failed";
 pub const JOB_PROGRESS: &str = "job.progress";

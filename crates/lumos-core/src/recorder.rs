@@ -57,6 +57,7 @@ pub(crate) struct Active {
     pub source: ActiveSource,
     pub camera_enabled: bool,
     pub mic_enabled: bool,
+    pub mic_muted: bool,
     pub system_audio: bool,
     pub started_by: ClientInfo,
     pub max_duration_us: Option<i64>,
@@ -87,6 +88,7 @@ impl Inner {
             s.source = Some(a.source.clone());
             s.camera_enabled = a.camera_enabled;
             s.mic_enabled = a.mic_enabled;
+            s.mic_muted = a.mic_muted;
             s.system_audio = a.system_audio;
             s.started_by = Some(a.started_by.clone());
             s.stats = RecorderStats { bytes_written: a.bytes, dropped_frames: 0 };
@@ -150,6 +152,7 @@ impl Inner {
     }
 
     pub(crate) async fn start(self: &Arc<Self>, client: ClientInfo, agent: bool, p: StartParams) -> ToolResult<RecorderStatus> {
+        self.stop_monitor().await;
         let s = self.settings();
         let mut rec = self.recorder.lock().await;
         if rec.state != RecorderState::Idle {
@@ -285,6 +288,7 @@ impl Inner {
             source: ActiveSource { source, name: source_name },
             camera_enabled,
             mic_enabled,
+            mic_muted: false,
             system_audio,
             started_by: client,
             max_duration_us,
@@ -341,13 +345,23 @@ impl Inner {
                 interval.tick().await;
                 n += 1;
                 let mut rec = me.recorder.lock().await;
-                let Some(a) = rec.active.as_ref() else { break };
+                let Some(a) = rec.active.as_mut() else { break };
                 if a.id != id {
                     break;
                 }
+                // Collected every tick, so levels from a pause or the countdown never show late.
+                let levels = match a.session.as_mut() {
+                    Some(s) if a.mic_enabled => s.take_mic_levels(),
+                    _ => Vec::new(),
+                };
                 if rec.state != RecorderState::Recording {
                     continue;
                 }
+                if !levels.is_empty() {
+                    let mic: Vec<f64> = levels.iter().map(|&v| (v as f64 * 1000.0).round() / 1000.0).collect();
+                    me.emit(events::AUDIO_LEVEL, json!({ "recordingId": id, "mic": mic }));
+                }
+                let a = rec.active.as_ref().expect("checked above");
                 let elapsed = a.elapsed_us();
                 if elapsed / 1_000_000 != last_second {
                     last_second = elapsed / 1_000_000;
@@ -385,6 +399,22 @@ impl Inner {
             return Err(self.fail(&mut rec, e).await);
         }
         self.set_state(&mut rec, RecorderState::Paused);
+        Ok(self.status(&rec))
+    }
+
+    pub(crate) async fn set_mic_muted(&self, muted: bool) -> ToolResult<RecorderStatus> {
+        let mut rec = self.recorder.lock().await;
+        if !matches!(rec.state, RecorderState::Recording | RecorderState::Paused) {
+            return Err(ToolError::invalid_state("not recording"));
+        }
+        let a = rec.active.as_mut().expect("recording has an active recording");
+        if !a.mic_enabled {
+            return Err(ToolError::invalid_state("this recording has no microphone"));
+        }
+        let session = a.session.as_mut().ok_or_else(|| ToolError::invalid_state("capture session is closed"))?;
+        session.set_mic_muted(muted).await?;
+        a.mic_muted = muted;
+        self.emit(events::RECORDER_STATE_CHANGED, self.status(&rec));
         Ok(self.status(&rec))
     }
 

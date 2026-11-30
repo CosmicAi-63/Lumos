@@ -34,7 +34,99 @@
     notes: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.38 3L6.5 3A1.5 1.5 0 0 0 5 4.5L5 19.5A1.5 1.5 0 0 0 6.5 21L17.5 21A1.5 1.5 0 0 0 19 19.5L19 9.62A1.5 1.5 0 0 0 18.56 8.56L13.44 3.44A1.5 1.5 0 0 0 12.38 3ZM13 4L13 8A1 1 0 0 0 14 9L18 9M9 13L15 13M9 17L15 17"/></svg>',
     library: svg('<rect x="3" y="3" width="6" height="6" rx="1.3"/><rect x="11" y="3" width="6" height="6" rx="1.3"/><rect x="3" y="11" width="6" height="6" rx="1.3"/><rect x="11" y="11" width="6" height="6" rx="1.3"/>'),
   };
-  const camOn = () => { try { return JSON.parse(localStorage.getItem('camOn') ?? 'true'); } catch (_) { return true; } };
+  const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(k) ?? JSON.stringify(d)); } catch (_) { return d; } };
+  // The camera is on unless it was turned off in the popover.
+  const camOn = () => pref('camOn', true) !== false;
+  // The popover's current choices (it keeps 'lastStart' up to date). Camera and mic are read fresh,
+  // and system audio is left to Settings, so a recording started here matches the popover exactly.
+  const startParams = () => {
+    const params = pref('lastStart', {}) || {};
+    delete params.systemAudio;
+    params.camera = { enabled: camOn(), deviceId: camOn() ? pref('camId', null) : null };
+    const micOn = pref('micOn', true) !== false;
+    params.mic = { enabled: micOn, deviceId: micOn ? pref('micId', null) : null };
+    return params;
+  };
+  // Mic button, built once and moved into each render so the icon morph and the waveform keep
+  // running across re-renders. Before recording it turns the mic on or off for the next recording
+  // (the popover's choice) and shows a live level line as a mic check. While recording it mutes,
+  // without the line.
+  const mic = document.createElement('button');
+  mic.className = 'tb mic';
+  mic.dataset.act = 'mic';
+  mic.innerHTML = `<svg class="mic-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <defs><mask id="mic-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="20" height="20">
+        <rect width="20" height="20" fill="#fff" stroke="none"/><path class="cut" d="M3.5 2.5l13 13" stroke="#000" stroke-width="4.8"/>
+      </mask></defs>
+      <g mask="url(#mic-cut)"><rect x="7.25" y="2.5" width="5.5" height="9" rx="2.75"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0"/><path d="M10 15v2.5"/></g>
+      <path class="slash" d="M3.5 2.5l13 13"/>
+    </svg><canvas class="wave" aria-hidden="true"></canvas>`;
+  const wave = mic.querySelector('canvas');
+  let micMuted = false;        // recording: muted
+  let checking = false;        // idle: the mic check is the mic button's mode
+  const nextMicOn = () => pref('micOn', true) !== false;
+  const micOff = () => (checking ? !nextMicOn() : micMuted);
+
+  function syncMic() {
+    const off = micOff();
+    const label = checking ? (off ? 'Microphone off for the next recording. Turn on' : 'Turn microphone off for the next recording')
+      : (off ? 'Unmute microphone' : 'Mute microphone');
+    mic.classList.toggle('check', checking);
+    const prev = mic.getAttribute('aria-pressed');
+    if (prev !== String(off)) {
+      mic.setAttribute('aria-pressed', String(off));
+      // A small press on the icon as the slash draws in or out (replayed on every toggle).
+      if (prev !== null) { mic.classList.remove('pop'); void mic.offsetWidth; mic.classList.add('pop'); }
+    }
+    mic.setAttribute('aria-label', label);
+    mic.title = label;
+  }
+
+  // Liquid waveform: two slow sine waves of different lengths drift past each other, and their sum is
+  // drawn as one line, pinned to the middle at both ends. The voice only changes how tall the swell is,
+  // through a heavily smoothed level, so the line rises and settles like liquid instead of spiking.
+  const W = { level: 0, target: 0, t: 0, last: 0, raf: 0 };
+  function feedLevels(vals) {
+    if (micOff() || !Array.isArray(vals) || !vals.length) return;
+    W.target = vals.reduce((a, v) => a + v, 0) / vals.length;
+  }
+  function drawWave(now) {
+    W.raf = requestAnimationFrame(drawWave);
+    if (!mic.isConnected) return;
+    const dt = W.last ? Math.min(0.1, (now - W.last) / 1000) : 0;
+    W.last = now;
+    const live = checking && !micOff();
+    const goal = live ? W.target : 0;
+    // Rise over ~150 ms, settle over ~400 ms; a level that stops arriving drains away.
+    W.level += (goal - W.level) * (1 - Math.exp(-dt * (goal > W.level ? 7 : 2.5)));
+    W.target *= Math.exp(-dt * 1.5);
+    // The flow speeds up a little with your voice.
+    W.t += dt * (1.1 + W.level * 2.2);
+    const dpr = devicePixelRatio || 1;
+    const cw = wave.clientWidth, ch = wave.clientHeight;
+    if (wave.width !== Math.round(cw * dpr)) { wave.width = Math.round(cw * dpr); wave.height = Math.round(ch * dpr); }
+    const g = wave.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, cw, ch);
+    const mid = ch / 2;
+    // A faint swell even in silence while the mic is live, so it reads as listening.
+    const amp = (live ? 0.6 : 0) + Math.pow(W.level, 0.75) * (mid - 2.5);
+    g.beginPath();
+    for (let x = 0; x <= cw; x += 0.5) {
+      const u = x / cw;
+      const env = Math.pow(Math.sin(Math.PI * u), 2);
+      const y = 0.65 * Math.sin(2 * Math.PI * 1.15 * u + W.t * 2.2) + 0.35 * Math.sin(2 * Math.PI * 1.9 * u - W.t * 1.5);
+      if (x === 0) g.moveTo(x, mid); else g.lineTo(x, mid + amp * env * y);
+    }
+    g.strokeStyle = micOff() ? 'rgba(255,138,142,.85)' : 'rgba(230,230,234,.85)';
+    g.lineWidth = 1.6; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.stroke();
+  }
+  function runWave(on) {
+    if (on && !W.raf) { W.last = 0; W.raf = requestAnimationFrame(drawWave); }
+    else if (!on && W.raf) { cancelAnimationFrame(W.raf); W.raf = 0; W.level = W.target = 0; }
+  }
+
 
   function flash(text, err, ms = 6000) {
     note = { text, err };
@@ -55,7 +147,21 @@
     lumos.invoke(on ? 'show_window' : 'hide_window', { label }).catch(() => { shown[label] = null; });
   }
 
+  // A press on the toolbar takes focus from the popover, which closes it and re-renders this pill
+  // before the button is released. Rebuilding the buttons mid-press swallowed that first click, so
+  // while a button is held, hold off on rebuilding until it is released.
+  let pressing = false;
+  let renderPending = false;
+  let lastHtml = null;
+  pill.addEventListener('pointerdown', () => { pressing = true; });
+  addEventListener('pointerup', () => {
+    pressing = false;
+    if (renderPending) { renderPending = false; setTimeout(render, 0); }
+  });
+  addEventListener('blur', () => { pressing = false; if (renderPending) { renderPending = false; render(); } });
+
   function render() {
+    if (pressing) { renderPending = true; return; }
     const s = st.state;
     const saving = (st.pendingFinalize || []).length > 0;
     const idle = s === 'idle' || s === 'failed';
@@ -68,6 +174,7 @@
       if (!saving && !saved && !note) {
         html += ibtn('record', icon.record, 'Start recording', 'rec');
         html += btn('notes', icon.notes, `notes${wins.notes ? ' on' : ''}`, `aria-pressed="${wins.notes}" aria-label="Speaker notes" title="${wins.notes ? 'Hide speaker notes' : 'Speaker notes (never recorded)'}"`);
+        html += '<span id="mic-slot"></span>';
         html += sep + ibtn('unpin', icon.x, 'Hide toolbar');
       }
     } else if (s === 'preparing') {
@@ -77,7 +184,7 @@
     } else if (s === 'recording' || s === 'paused') {
       const paused = s === 'paused';
       html += ibtn('stop', icon.stop, 'Stop and save', 'stop');
-      html += `<span class="time ${paused ? 'paused' : ''}" id="time" data-tauri-drag-region>${lumos.fmtClock(st.elapsedUs)}</span>`;
+      html += `<span class="time ${paused ? 'paused' : ''}" id="time" data-tauri-drag-region></span>`;
       if (confirming) {
         const yes = confirming === 'discard' ? 'Discard' : 'Restart';
         html += `<span class="status" data-tauri-drag-region>${yes} this recording?</span>`;
@@ -87,8 +194,10 @@
         html += ibtn('restart', icon.restart, 'Restart recording');
         html += ibtn('discard', icon.trash, 'Delete recording');
         // Window recordings capture only that window, so drawings would not show up in them.
-        if (st.source?.source?.kind !== 'window') {
-          html += sep;
+        const canDraw = st.source?.source?.kind !== 'window';
+        if (st.micEnabled || canDraw) html += sep;
+        if (st.micEnabled) html += '<span id="mic-slot"></span>';
+        if (canDraw) {
           html += btn('draw', icon.pen, `draw${drawing ? ' on' : ''}`, `aria-pressed="${drawing}" aria-label="Draw on screen" title="${drawing ? 'Stop drawing and clear (Esc)' : 'Draw on screen'}"`);
         }
       }
@@ -96,7 +205,18 @@
     } else {
       html += `<span class="spin" aria-hidden="true"></span><span class="status" data-tauri-drag-region>${s === 'discarding' ? 'Discarding…' : 'Working…'}</span>`;
     }
-    pill.innerHTML = html;
+    // Only rebuild when the layout changed, so running transitions (the mic morph) aren't cut off.
+    if (html !== lastHtml) {
+      pill.innerHTML = html;
+      lastHtml = html;
+      pill.querySelector('#mic-slot')?.replaceWith(mic);
+    }
+    const t = document.getElementById('time');
+    if (t) t.textContent = lumos.fmtClock(st.elapsedUs);
+    if (!optimisticMute) micMuted = !!st.micMuted;
+    checking = idle;
+    syncMic();
+    runWave(checking && mic.isConnected);
     if (s === 'countdown') tickCountdown();
 
     // The toolbar and face bubble exist only while they have something to show.
@@ -105,6 +225,7 @@
     // The camera bubble stays up on every desktop until the camera is turned off or Lumos quits.
     // It only steps aside while the library or settings window is open (never while recording).
     setVisible('bubble', camOn() && (!idle || !wins.mainVisible));
+    syncMicCheck(shown.toolbar && checking && mic.isConnected && nextMicOn());
     // Keep checking while a save runs, in case an event was missed.
     clearTimeout(timers.poll);
     if (saving) timers.poll = setTimeout(refreshStatus, 2000);
@@ -129,8 +250,33 @@
     timers.count = setInterval(update, 150);
   }
 
+  // The engine stops a mic check 6 s after the last renewal, so a hidden or closed toolbar never
+  // leaves the mic on. Renew while it is wanted; stop at once when it isn't.
+  let checkOn = false;
+  function syncMicCheck(want) {
+    if (want === checkOn) return;
+    checkOn = want;
+    clearInterval(timers.check);
+    const call = (on) => lumos.call('audio.monitor', on ? { on, deviceId: pref('micId', null) || undefined } : { on }).catch(() => {});
+    if (want) { call(true); timers.check = setInterval(() => call(true), 3000); } else call(false);
+  }
+
+  let optimisticMute = false;   // a mute call is in flight; its own result settles the state
   const actions = {
     draw: () => setDraw(!drawing),
+    async mic() {
+      if (checking) {
+        // Same switch as the popover's microphone row; the popover hears it through `storage`.
+        localStorage.setItem('micOn', JSON.stringify(!nextMicOn()));
+        render();
+        return;
+      }
+      const next = !micMuted;
+      micMuted = next; optimisticMute = true; syncMic();
+      try { st = await lumos.call('recording.setMicMuted', { muted: next }); }
+      catch (e) { micMuted = !next; throw e; }
+      finally { optimisticMute = false; render(); }
+    },
     pause: () => lumos.call('recording.pause'),
     resume: () => lumos.call('recording.resume'),
     async stop() { try { await lumos.call('recording.stop', { wait: false }); } catch (e) { flash(lumos.errText(e), true); } },
@@ -143,19 +289,14 @@
       confirming = null;
       await lumos.call('recording.cancel', { confirm: true });
       // Start again with the same source, camera and mic the menu last used.
-      if (what === 'restart') {
-        let params = {};
-        try { params = JSON.parse(localStorage.getItem('lastStart') || '{}'); } catch (_) { /* use defaults */ }
-        await lumos.call('recording.start', params);
-      }
+      if (what === 'restart') await lumos.call('recording.start', startParams());
     },
     dismiss() { saved = null; note = null; render(); },
     // Same source, camera and mic the popover last used; with none yet, the Settings defaults.
     async record() {
-      let params = {};
-      try { params = JSON.parse(localStorage.getItem('lastStart') || '{}'); } catch (_) { /* use defaults */ }
+      syncMicCheck(false);
       await lumos.invoke('hide_window', { label: 'menu' });
-      await lumos.call('recording.start', params);
+      await lumos.call('recording.start', startParams());
     },
     notes: () => lumos.invoke(wins.notes ? 'hide_window' : 'show_window', { label: 'notes' }),
     unpin() { pinned = false; render(); },
@@ -185,6 +326,7 @@
         if (t) t.textContent = lumos.fmtClock(st.elapsedUs);
         break;
       }
+      case 'audio.level': feedLevels(ev.data.mic); break;
       case 'recorder.warning': flash(ev.data.message || 'Warning', true, 8000); break;
       case 'recording.ready':
         saved = { id: ev.data.recordingId, name: lumos.basename(ev.data.outputPath), path: ev.data.outputPath };
@@ -210,8 +352,18 @@
   }
 
   lumos.on('draw-exit', () => setDraw(false));
+  // The popover changed the camera or mic: show or hide the bubble, follow the mic switch, and
+  // restart the mic check on a newly picked mic.
+  addEventListener('storage', (e) => {
+    if (e.key !== 'camOn' && e.key !== 'micOn' && e.key !== 'micId') return;
+    if (e.key === 'micId') syncMicCheck(false);
+    render();
+  });
   lumos.on('windows-changed', (w) => {
     if ((w.menu && !wins.menu) || (w.notes && !wins.notes)) pinned = true;
+    // Trust the real window state over our cache, so a bubble hidden from elsewhere comes back.
+    if (typeof w.bubble === 'boolean') shown.bubble = w.bubble;
+    if (typeof w.toolbar === 'boolean') shown.toolbar = w.toolbar;
     wins = w;
     render();
   });

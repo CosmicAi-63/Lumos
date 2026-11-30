@@ -12,7 +12,7 @@ pub mod macos;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lumos_model::ToolResult;
+use lumos_model::{ToolError, ToolResult};
 use lumos_model::manifest::TrackKind;
 use lumos_model::sources::{CaptureSource, Device, Display, PermissionStatus};
 
@@ -84,6 +84,10 @@ pub trait CaptureBackend: Send + Sync {
     }
     async fn cameras(&self) -> ToolResult<Vec<Device>>;
     async fn microphones(&self) -> ToolResult<Vec<Device>>;
+    /// Start reading mic levels without recording (a mic check). `None` = system default mic.
+    async fn monitor_mic(&self, _device: Option<String>) -> ToolResult<Box<dyn MicMonitor>> {
+        Err(ToolError::backend("this backend cannot monitor the microphone"))
+    }
     /// Open all streams. They warm up while the countdown runs; nothing is written yet.
     async fn open(&self, config: SessionConfig) -> ToolResult<Box<dyn CaptureSession>>;
 }
@@ -97,8 +101,24 @@ pub trait CaptureSession: Send {
     async fn begin_segment(&mut self, index: u32) -> ToolResult<()>;
     /// Finish the current segment; every file is complete and playable afterwards.
     async fn end_segment(&mut self) -> ToolResult<SegmentOutput>;
+    /// Record silence on the mic track from now on (or stop doing so). The track keeps its length.
+    async fn set_mic_muted(&mut self, _muted: bool) -> ToolResult<()> {
+        Ok(())
+    }
+    /// Mic levels (0–1, about 40 a second) measured since the last call. Empty without a mic.
+    fn take_mic_levels(&mut self) -> Vec<f32> {
+        Vec::new()
+    }
     /// Close streams. Called after the last `end_segment`.
     async fn close(self: Box<Self>) -> ToolResult<()>;
+}
+
+/// A running mic check. Dropping it without `stop` also ends it (the helper exits with its pipe).
+#[async_trait::async_trait]
+pub trait MicMonitor: Send {
+    /// Levels (0–1, about 40 a second) measured since the last call.
+    fn take_levels(&mut self) -> Vec<f32>;
+    async fn stop(self: Box<Self>);
 }
 
 /// Choose a backend: `LUMOS_BACKEND=fake|macos`, default per OS.

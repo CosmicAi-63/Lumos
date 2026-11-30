@@ -9,6 +9,7 @@
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lumos_model::manifest::TrackKind;
@@ -16,9 +17,10 @@ use lumos_model::sources::{CaptureSource, Device, Display, PermissionState, Perm
 use lumos_model::{ErrorCode, ToolError, ToolResult};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, Command};
+use tokio::sync::mpsc;
 
-use crate::{CaptureBackend, CaptureSession, SegmentOutput, SessionConfig, TrackInfo};
+use crate::{CaptureBackend, CaptureSession, MicMonitor, SegmentOutput, SessionConfig, TrackInfo};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -72,11 +74,16 @@ fn helper_missing() -> ToolError {
     ToolError::backend("lumos-capture-helper was not found or could not be built (needs the Swift toolchain); set LUMOS_CAPTURE_HELPER")
 }
 
-/// One helper process.
+/// Mic levels kept when nobody collects them (paused, countdown): about 1.5 s.
+const MAX_LEVELS: usize = 64;
+
+/// One helper process. A reader task splits its output: replies go to `replies`, level events
+/// to `levels`. Reading all the time also keeps the helper from blocking on a full pipe.
 struct Helper {
     child: Child,
     stdin: ChildStdin,
-    out: tokio::io::Lines<BufReader<ChildStdout>>,
+    replies: mpsc::UnboundedReceiver<Result<Value, String>>,
+    levels: Arc<Mutex<Vec<f32>>>,
 }
 
 impl Helper {
@@ -90,20 +97,42 @@ impl Helper {
             .spawn()
             .map_err(|e| ToolError::backend(format!("cannot start {}: {e}", path.display())))?;
         let stdin = child.stdin.take().expect("piped stdin");
-        let out = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
-        Ok(Self { child, stdin, out })
+        let mut out = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
+        let (tx, replies) = mpsc::unbounded_channel();
+        let levels = Arc::new(Mutex::new(Vec::new()));
+        let sink = levels.clone();
+        tokio::spawn(async move {
+            while let Ok(Some(line)) = out.next_line().await {
+                let msg = serde_json::from_str::<Value>(&line).map_err(|e| format!("bad helper reply: {e}: {line}"));
+                if let Ok(v) = &msg
+                    && v.get("event").is_some()
+                {
+                    if let Some(level) = v["mic"].as_f64() {
+                        let mut l = sink.lock().unwrap();
+                        if l.len() >= MAX_LEVELS {
+                            l.remove(0);
+                        }
+                        l.push(level as f32);
+                    }
+                    continue;
+                }
+                if tx.send(msg).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Self { child, stdin, replies, levels })
     }
 
     async fn call(&mut self, req: Value) -> ToolResult<Value> {
         let mut line = req.to_string();
         line.push('\n');
         self.stdin.write_all(line.as_bytes()).await.map_err(|e| ToolError::backend(format!("capture helper is gone: {e}")))?;
-        let reply = tokio::time::timeout(CALL_TIMEOUT, self.out.next_line())
+        let v = tokio::time::timeout(CALL_TIMEOUT, self.replies.recv())
             .await
             .map_err(|_| ToolError::new(ErrorCode::Timeout, "capture helper did not answer in time"))?
-            .map_err(|e| ToolError::backend(format!("capture helper read failed: {e}")))?
-            .ok_or_else(|| ToolError::backend("capture helper exited unexpectedly"))?;
-        let v: Value = serde_json::from_str(&reply).map_err(|e| ToolError::backend(format!("bad helper reply: {e}: {reply}")))?;
+            .ok_or_else(|| ToolError::backend("capture helper exited unexpectedly"))?
+            .map_err(ToolError::backend)?;
         if v["ok"].as_bool() == Some(true) {
             return Ok(v);
         }
@@ -241,6 +270,15 @@ impl CaptureBackend for MacBackend {
         Ok(devices(&once(json!({ "cmd": "devices" })).await?, "mics"))
     }
 
+    async fn monitor_mic(&self, device: Option<String>) -> ToolResult<Box<dyn MicMonitor>> {
+        let mut helper = Helper::spawn().await?;
+        if let Err(e) = helper.call(json!({ "cmd": "monitor", "mic": { "deviceId": device } })).await {
+            helper.quit().await;
+            return Err(e);
+        }
+        Ok(Box::new(MacMonitor { helper }))
+    }
+
     async fn open(&self, config: SessionConfig) -> ToolResult<Box<dyn CaptureSession>> {
         let source = match &config.source {
             CaptureSource::Display { display_id } => json!({ "kind": "display", "displayId": display_id }),
@@ -334,8 +372,31 @@ impl CaptureSession for MacSession {
         })
     }
 
+    async fn set_mic_muted(&mut self, muted: bool) -> ToolResult<()> {
+        self.helper.call(json!({ "cmd": "mute", "on": muted })).await.map(|_| ())
+    }
+
+    fn take_mic_levels(&mut self) -> Vec<f32> {
+        std::mem::take(&mut *self.helper.levels.lock().unwrap())
+    }
+
     async fn close(self: Box<Self>) -> ToolResult<()> {
         self.helper.quit().await;
         Ok(())
+    }
+}
+
+struct MacMonitor {
+    helper: Helper,
+}
+
+#[async_trait::async_trait]
+impl MicMonitor for MacMonitor {
+    fn take_levels(&mut self) -> Vec<f32> {
+        std::mem::take(&mut *self.helper.levels.lock().unwrap())
+    }
+
+    async fn stop(self: Box<Self>) {
+        self.helper.quit().await;
     }
 }

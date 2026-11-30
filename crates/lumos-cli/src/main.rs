@@ -47,6 +47,9 @@ enum Cmd {
     /// Displays, cameras and microphones.
     #[command(subcommand)]
     Sources(SourcesCmd),
+    /// Microphone check before recording.
+    #[command(subcommand)]
+    Audio(AudioCmd),
     /// Screen, camera and microphone permissions.
     #[command(subcommand)]
     Permissions(PermissionsCmd),
@@ -122,10 +125,29 @@ enum RecordCmd {
     },
     /// Show the recorder state.
     Status,
+    /// Mute the microphone (records silence). --off unmutes.
+    Mute {
+        /// Unmute instead.
+        #[arg(long)]
+        off: bool,
+    },
     /// Add a marker at the current time.
     Mark {
         /// Optional label.
         label: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AudioCmd {
+    /// Read mic levels without recording (see `lumos events subscribe audio.`). Stops 6 s after
+    /// the last call unless run again; --off stops it now.
+    Monitor {
+        /// Microphone id from `lumos sources mics`; default mic if left out.
+        #[arg(long)]
+        device: Option<String>,
+        #[arg(long)]
+        off: bool,
     },
 }
 
@@ -377,6 +399,7 @@ fn plan(cmd: Cmd) -> ToolResult<Plan> {
             }
             RecordCmd::Cancel { yes } => Plan::Cancel { yes },
             RecordCmd::Status => Tool("recording.status", e()),
+            RecordCmd::Mute { off } => Tool("recording.setMicMuted", json!({ "muted": !off })),
             RecordCmd::Mark { label } => Tool("recording.mark", json!({ "label": label })),
         },
         Cmd::Settings(s) => match s {
@@ -403,6 +426,7 @@ fn plan(cmd: Cmd) -> ToolResult<Plan> {
             JobsCmd::Show { job_id } => Tool("jobs.get", json!({ "jobId": job_id })),
             JobsCmd::Wait { job_id, timeout_ms } => Tool("jobs.wait", json!({ "jobId": job_id, "timeoutMs": timeout_ms })),
         },
+        Cmd::Audio(AudioCmd::Monitor { device, off }) => Tool("audio.monitor", json!({ "on": !off, "deviceId": device })),
         Cmd::Events(EventsCmd::Subscribe { topics }) => Plan::Events(if topics.is_empty() { vec!["*".into()] } else { topics }),
         Cmd::Library(l) => match l {
             LibraryCmd::Ls { query, tags, origin, sort, limit } => Tool("library.list", json!({ "query": query, "tags": tags, "origin": origin, "sort": sort, "limit": limit })),
@@ -750,7 +774,7 @@ impl Out {
             return;
         }
         match tool {
-            "recording.start" | "recording.pause" | "recording.resume" | "recording.status" => {
+            "recording.start" | "recording.pause" | "recording.resume" | "recording.status" | "recording.setMicMuted" => {
                 let id = v["recordingId"].as_str().map(|s| format!(" {s}")).unwrap_or_default();
                 println!("{}{id}", describe_state(v));
                 for j in v["pendingFinalize"].as_array().into_iter().flatten() {
@@ -888,6 +912,9 @@ fn describe_state(v: &Value) -> String {
     let mut s = format!("{}{}", state[..1].to_uppercase(), &state[1..]);
     if matches!(state, "recording" | "paused") {
         s.push_str(&format!(" {}", clock(v["elapsedUs"].as_i64().unwrap_or(0))));
+        if v["micMuted"].as_bool() == Some(true) {
+            s.push_str(" (mic muted)");
+        }
     }
     s
 }
