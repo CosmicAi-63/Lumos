@@ -24,26 +24,58 @@
       ['square', 'Square', ic('<rect x="2.5" y="2.5" width="11" height="11" rx="1"/>')],
       ['rect', 'Rectangle', ic('<rect x="1.5" y="3.5" width="13" height="9" rx="1"/>')],
     ];
+    const SIZES = ['xs', 's', 'm', 'l', 'xl'];
+    const SIZE_PX = { xs: 100, s: 140, m: 200, l: 280, xl: 380 };
     const FLIP = ic('<path d="M8 2v12"/><path d="M5.5 5L2 8l3.5 3z"/><path d="M10.5 5L14 8l-3.5 3z"/>');
     const CLOSE = ic('<path d="M4 4l8 8M12 4l-8 8"/>');
     const OPEN = ic('<path d="M3 5.5h10M3 10.5h10"/><circle cx="6" cy="5.5" r="1.4" fill="currentColor"/><circle cx="10.5" cy="10.5" r="1.4" fill="currentColor"/>');
     const btn = (attr, label, svg) => `<button ${attr} title="${label}" aria-label="${label}">${svg}</button>`;
-    const gap = '<span class="gap" data-tauri-drag-region></span>';
     const PAD = 10;          // matches the body padding; room for the squish animation
-    const BAR_GAP = 8;       // between the shape and the bar
+    const BAR_GAP = 8;       // between the shape and the panel
+
+    // The panel is built once, so a drag on the slider survives re-layouts.
+    tools.innerHTML = `
+      <div class="full">
+        <div class="size" id="size" aria-label="Bubble size" role="slider" aria-valuemin="1" aria-valuemax="5">
+          <div class="cone"><div class="fill" id="fill"></div></div>
+          ${SIZES.map((_, i) => `<i class="stop" data-i="${i}"></i>`).join('')}
+          <div class="thumb" id="thumb"></div>
+        </div>
+        <div class="row">
+          ${btn('data-collapse', 'Close', CLOSE)}
+          <span class="pill">${SHAPES.map(([id, label, svg]) => btn(`data-shape="${id}"`, label, svg)).join('')}</span>
+          ${btn('data-flip', 'Flip camera', FLIP)}
+        </div>
+      </div>
+      ${btn('data-expand class="mini"', 'Camera style', OPEN)}`;
+    const full = tools.querySelector('.full');
+    const mini = tools.querySelector('.mini');
+    const sizeEl = document.getElementById('size');
+    const thumb = document.getElementById('thumb');
+    const fill = document.getElementById('fill');
+    const stops = [...sizeEl.querySelectorAll('.stop')];
+    const THUMB = 22, TRACK = 200;
+    const stopX = (i) => THUMB / 2 + i * ((TRACK - THUMB) / (SIZES.length - 1));
+    const nearest = (x) => Math.max(0, Math.min(SIZES.length - 1, Math.round((x - THUMB / 2) / ((TRACK - THUMB) / (SIZES.length - 1)))));
 
     let cam = { shape: 'circle', mirror: true, size: 'm' };
-    let recording = false;   // the style bar is only for when nothing is being recorded
+    let recording = false;   // the style panel is only for when nothing is being recorded
     let collapsed = localStorage.getItem('bubbleToolsCollapsed') === '1';
+    let dragging = false;
+
+    function placeThumb(x) {
+      thumb.style.transform = `translateX(${x - THUMB / 2}px)`;
+      fill.style.width = `${x}px`;
+      stops.forEach((st, i) => st.classList.toggle('past', stopX(i) <= x + 1));
+    }
 
     function renderTools() {
       tools.hidden = recording;
-      tools.innerHTML = collapsed
-        ? btn('data-expand', 'Camera style', OPEN)
-        : btn('data-collapse', 'Close', CLOSE) + gap
-          + SHAPES.map(([id, label, svg]) => btn(`data-shape="${id}"`, label, svg)).join('')
-          + gap + btn('data-flip', 'Flip camera', FLIP);
+      tools.classList.toggle('collapsed', collapsed);
+      full.hidden = collapsed;
+      mini.hidden = !collapsed;
       tools.querySelectorAll('[data-shape]').forEach((b) => b.classList.toggle('sel', b.dataset.shape === cam.shape));
+      if (!dragging) placeThumb(stopX(Math.max(0, SIZES.indexOf(cam.size))));
     }
 
     let sized = null;        // last window size sent
@@ -51,17 +83,17 @@
     let prevShape = null;
     const setWindow = (width, height) => lumos.invoke('set_window_size', { label: 'bubble', width, height }).catch(() => {});
 
-    // Lay out the frame and bar in the window; macOS keeps the top edge, so the bubble stays put.
+    // Lay out the frame and panel in the window; macOS keeps the top edge, so the bubble stays put.
     function layout() {
       const shape = ['circle', 'squircle', 'square', 'rect'].includes(cam.shape) ? cam.shape : 'circle';
       cam.shape = shape;
       frame.className = `bubble-frame ${shape}${cam.mirror ? ' mirror' : ''}${prevShape ? ' ready' : ''}`;
-      const px = { s: 140, m: 200, l: 280 }[cam.size] || 200;
+      const px = SIZE_PX[cam.size] || SIZE_PX.m;
       const h = shape === 'rect' ? Math.round(px * 0.75) : px;
       frame.style.width = `${px}px`;
       frame.style.height = `${h}px`;
       renderTools();
-      // Centre the bar beside the bubble.
+      // Centre the panel beside the bubble.
       const barW = recording ? 0 : tools.offsetWidth + BAR_GAP;
       const barH = recording ? 0 : tools.offsetHeight;
       tools.style.marginTop = `${Math.max(0, Math.round((h - barH) / 2))}px`;
@@ -84,9 +116,41 @@
     }
 
     async function applySettings() {
-      try { cam = await lumos.call('settings.get', { path: 'camera' }); } catch (_) {}
+      try {
+        const next = await lumos.call('settings.get', { path: 'camera' });
+        cam = dragging ? { ...next, size: cam.size } : next;
+      } catch (_) {}
       layout();
     }
+
+    // Magnetic slider: the thumb follows the pointer but leans toward the nearest stop; on release it
+    // flies to that stop on a spring, and the bubble resizes to match.
+    const sliderX = (e) => Math.max(THUMB / 2, Math.min(TRACK - THUMB / 2, e.clientX - sizeEl.getBoundingClientRect().left));
+    function dragTo(e) {
+      const x = sliderX(e);
+      const i = nearest(x);
+      placeThumb(x + (stopX(i) - x) * 0.3);
+      if (cam.size !== SIZES[i]) { cam.size = SIZES[i]; layout(); }
+    }
+    sizeEl.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      sizeEl.setPointerCapture(e.pointerId);
+      sizeEl.classList.add('drag');
+      dragTo(e);
+    });
+    sizeEl.addEventListener('pointermove', (e) => { if (dragging) dragTo(e); });
+    const release = async (e) => {
+      if (!dragging) return;
+      dragging = false;
+      sizeEl.classList.remove('drag');
+      const i = nearest(sliderX(e));
+      cam.size = SIZES[i];
+      placeThumb(stopX(i));
+      layout();
+      try { await lumos.call('settings.set', { patch: { 'camera.size': SIZES[i] } }); } catch (_) {}
+    };
+    sizeEl.addEventListener('pointerup', release);
+    sizeEl.addEventListener('pointercancel', release);
 
     tools.addEventListener('click', async (e) => {
       const b = e.target.closest('button');

@@ -324,9 +324,11 @@
     "CameraSize": {
       "type": "string",
       "enum": [
+        "xs",
         "s",
         "m",
-        "l"
+        "l",
+        "xl"
       ]
     },
     "Capture": {
