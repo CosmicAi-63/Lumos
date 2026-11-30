@@ -1,6 +1,6 @@
 // Regenerate the app icon: xcrun swiftc scripts/make-icon.swift -o /tmp/make-icon && /tmp/make-icon crates/lumos-app/icons/icon.png 512
 // (If swiftc fails with "redefinition of module SwiftBridging", use the -vfsoverlay workaround in crates/lumos-capture/build.rs.)
-// A flat, faceted sunset ring on a light macOS-style tile.
+// A flat, faceted coral ring on a light macOS-style tile.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -52,10 +52,10 @@ let tl = CGPoint(x: mid.x - R, y: mid.y + R), br = CGPoint(x: mid.x + R, y: mid.
 ctx.saveGState()
 ctx.addPath(ring); ctx.clip(using: .evenOdd)
 ctx.saveGState(); ctx.addPath(ul); ctx.clip()
-ctx.drawLinearGradient(grad(0xFFD251, 0xFF9A2C), start: tl, end: mid, options: [.drawsAfterEndLocation])
+ctx.drawLinearGradient(grad(0xFFA28C, 0xEC7E65), start: tl, end: mid, options: [.drawsAfterEndLocation])
 ctx.restoreGState()
 ctx.saveGState(); ctx.addPath(lr); ctx.clip()
-ctx.drawLinearGradient(grad(0xFF8323, 0xE6452B), start: mid, end: br, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+ctx.drawLinearGradient(grad(0xE2664B, 0xB1432C), start: mid, end: br, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
 ctx.restoreGState()
 ctx.restoreGState()
 

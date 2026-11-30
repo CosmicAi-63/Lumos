@@ -27,11 +27,11 @@ One window with a fixed size of about 720 × 1000 pt, portrait like Loom's. Step
 ### 1. Welcome
 
 **What the user sees:**
-- A full-bleed canvas. A slow sunset "bloom" fades up from the bottom: a blurred radial gradient of `--sun-yellow` → `--accent` → `--sun-coral` that drifts and breathes on a 12–16 s loop.
+- A full-bleed canvas. A slow coral "bloom" fades up from the bottom: a blurred radial gradient of `--coral-300` → `--coral-500` → `--coral-600` that drifts and breathes on a 12–16 s loop.
 - At ~400 ms the Lumos icon scales in (0.92 → 1, `--ease-smooth-out`, `--duration-very-slow`) with a soft glow behind it.
 - At ~900 ms the headline staggers in: **"Record your screen. Keep it yours."**
 - At ~1200 ms the sub-line appears: *"Lumos records your screen, camera and voice to an MP4 on this Mac. Nothing leaves your computer."*
-- At ~1600 ms the primary button fades up: **Get started** (sunset gradient, same as `.btn.primary`, larger).
+- At ~1600 ms the primary button fades up: **Get started** (coral fill `--accent-fill`, same as `.btn.primary`, larger).
 - A small speaker icon sits in the top-right corner: the ambient sound toggle.
 
 **Sound:** a soft ambient pad (warm, low, no melody, no beat) fades in over 2 s. It keeps playing quietly under the permissions step, then fades out over 1.5 s when the user reaches step 5 or closes the window. See [Ambient sound](#ambient-sound).
@@ -122,10 +122,10 @@ The engine has no `permissions.changed` event yet (the UI/UX doc assumes one). U
 
 ## Visual direction
 
-- The brand is the sunset palette from `style.css`. Typography is SF Pro Display for headlines (28–34 pt, semibold, tight tracking) and SF Pro Text for body.
+- The brand is the coral palette (`--coral-50`…`--coral-900`) from `style.css`. Typography is SF Pro Display for headlines (28–34 pt, semibold, tight tracking) and SF Pro Text for body.
 - **Light, with frosted glass** (decided). It matches [UI/UX → Visual direction](06-ui-ux.md#visual-direction) ("always light"). It's built in two layers:
   1. **The window itself is frosted.** macOS vibrancy (`NSVisualEffectView`) sits behind a transparent webview, so a blurred hint of the desktop shows through the whole window. The light material is `popover` or `underWindowBackground`, and the window theme is forced to Light so the glass never turns dark when the system is in Dark Mode. On top of that sits a warm white wash: `--bg` at about 55–65% opacity, so it reads as warm and branded, not grey.
-  2. **Frosted cards inside it.** The sunset bloom drifts *behind* the content. The content sits on glass panels: the permission list, the ffmpeg command box and the Ready card. Each panel uses `backdrop-filter: blur(24px) saturate(160%)` with white at about 55% opacity, a 1 px inner highlight (`rgba(255,255,255,.7)` on the top edge), a hairline border (`rgba(28,28,30,.06)`), a soft long shadow and a 16–20 px radius. The bloom's color softly bleeds through the glass, which gives the premium feel.
+  2. **Frosted cards inside it.** The coral bloom drifts *behind* the content. The content sits on glass panels: the permission list, the ffmpeg command box and the Ready card. Each panel uses `backdrop-filter: blur(24px) saturate(160%)` with white at about 55% opacity, a 1 px inner highlight (`rgba(255,255,255,.7)` on the top edge), a hairline border (`rgba(28,28,30,.06)`), a soft long shadow and a 16–20 px radius. The bloom's color softly bleeds through the glass, which gives the premium feel.
   - **The welcome step stays mostly open:** the icon and headline sit straight on the frosted window, not in a card, so the bloom shows fully. Cards appear from step 2.
   - **Readability:** text always sits on the glass at ≥ 55% white, never on bare bloom, so contrast stays at least 4.5:1. If the system's **Reduce transparency** setting is on (checked through an app command, since CSS can't detect it reliably in WKWebView), use solid `--panel` and `--bg` and no blur.
 - Motion uses the existing tokens (`--duration-*`, `--ease-smooth-out`). Step transitions use a 24 px slide plus fade, at 350 ms.
