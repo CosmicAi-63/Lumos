@@ -10,6 +10,9 @@
 //    "showCursor":bool,"highlightClicks":bool,"hide":{"desktopIcons","menuBar","dock","notifications":bool},"mic":null|{"deviceId":..},"system":bool,"camera":null|{"deviceId":..}}
 //   {"cmd":"begin","index":0}
 //   {"cmd":"end"}
+//   {"cmd":"mute","on":bool}          the mic track records silence while on
+//   {"cmd":"monitor","mic":null|{"deviceId":..}}   levels only, for a mic check before recording
+// Besides replies, an open session or a monitor writes {"event":"level","mic":0…1} lines about 40 times a second.
 //   {"cmd":"close"}
 //
 // Every track of a segment is its own file, and all files of a segment share one
@@ -24,9 +27,86 @@ import VideoToolbox
 
 func eprint(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
 
+// Replies come from the command loop and level events from the capture queue: one line at a time.
+let outLock = NSLock()
 func send(_ o: [String: Any]) {
     guard let d = try? JSONSerialization.data(withJSONObject: o) else { return }
+    outLock.lock()
+    defer { outLock.unlock() }
     FileHandle.standardOutput.write(d + Data("\n".utf8))
+}
+
+/// Loudness of one mic buffer, 0 (−50 dB or quieter) to 1 (full scale).
+func micLevel(_ sb: CMSampleBuffer) -> Float {
+    guard let bb = CMSampleBufferGetDataBuffer(sb),
+          let asbd = CMSampleBufferGetFormatDescription(sb).flatMap({ CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee }) else { return 0 }
+    let len = CMBlockBufferGetDataLength(bb)
+    guard len > 0 else { return 0 }
+    var bytes = [UInt8](repeating: 0, count: len)
+    guard CMBlockBufferCopyDataBytes(bb, atOffset: 0, dataLength: len, destination: &bytes) == noErr else { return 0 }
+    let isFloat = asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0
+    var sum: Double = 0
+    var n = 0
+    bytes.withUnsafeBytes { raw in
+        switch (isFloat, asbd.mBitsPerChannel) {
+        case (true, 32): for v in raw.bindMemory(to: Float.self) { sum += Double(v * v) }; n = len / 4
+        case (false, 16): for v in raw.bindMemory(to: Int16.self) { let f = Double(v) / 32768; sum += f * f }; n = len / 2
+        case (false, 32): for v in raw.bindMemory(to: Int32.self) { let f = Double(v) / 2147483648; sum += f * f }; n = len / 4
+        default: break
+        }
+    }
+    guard n > 0 else { return 0 }
+    let db = 20 * log10(max(sqrt(sum / Double(n)), 1e-6))
+    return Float(min(1, max(0, (db + 50) / 50)))
+}
+
+/// Sends the loudest level of each 25 ms as a `{"event":"level","mic":0…1}` line. Used on one queue.
+final class LevelMeter {
+    var peak: Float = 0
+    var sentAt: UInt64 = 0
+    func report(_ v: Float) {
+        peak = max(peak, v)
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now - sentAt >= 25_000_000 else { return }
+        send(["event": "level", "mic": (Double(peak) * 1000).rounded() / 1000])
+        peak = 0
+        sentAt = now
+    }
+}
+
+/// Mic check before recording: levels only, nothing is written.
+final class MicMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+    let q = DispatchQueue(label: "lumos.monitor")
+    let session = AVCaptureSession()
+    let meter = LevelMeter()
+
+    init(deviceId: String?) throws {
+        super.init()
+        guard let dev = deviceId.flatMap({ AVCaptureDevice(uniqueID: $0) }) ?? AVCaptureDevice.default(for: .audio) else {
+            throw Fail(code: "NOT_FOUND", message: "no microphone found")
+        }
+        let input = try AVCaptureDeviceInput(device: dev)
+        let out = AVCaptureAudioDataOutput()
+        out.setSampleBufferDelegate(self, queue: q)
+        guard session.canAddInput(input), session.canAddOutput(out) else {
+            throw Fail(code: "BACKEND_ERROR", message: "cannot read \(dev.localizedName)")
+        }
+        session.addInput(input)
+        session.addOutput(out)
+        session.startRunning()
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
+        meter.report(micLevel(sb))
+    }
+
+    func stop() { session.stopRunning() }
+}
+
+/// Overwrite a mic buffer with silence in place, so muted time keeps its length in the file.
+func silence(_ sb: CMSampleBuffer) -> Bool {
+    guard let bb = CMSampleBufferGetDataBuffer(sb) else { return false }
+    return CMBlockBufferFillDataBytes(with: 0, blockBuffer: bb, offsetIntoDestination: 0, dataLength: CMBlockBufferGetDataLength(bb)) == noErr
 }
 
 struct Fail: Error {
@@ -140,6 +220,9 @@ final class Session: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoD
     var current: Segment?
     var lastScreen: CMSampleBuffer?
     var streamError: String?
+    // Touched on `q` only.
+    var micMuted = false
+    let meter = LevelMeter()
 
     init(dir: URL, fps: Int) {
         self.dir = dir
@@ -155,7 +238,11 @@ final class Session: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoD
                   let raw = att[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete else { return }
             lastScreen = sb
             current?.screen.append(sb)
-        case .microphone: current?.mic?.append(sb)
+        case .microphone:
+            // Muted: the file gets silence of the same length; a buffer that can't be silenced is dropped.
+            if micMuted && !silence(sb) { return }
+            current?.mic?.append(sb)
+            meter.report(micMuted ? 0 : micLevel(sb))
         case .audio: current?.sys?.append(sb)
         @unknown default: break
         }
@@ -514,6 +601,7 @@ struct Helper {
         // Window capture asserts (CGS_REQUIRE_INIT) unless the window-server connection exists.
         _ = CGMainDisplayID()
         var session: Session?
+        var monitor: MicMonitor?
         while let line = readLine() {
             guard let cmd = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any], let name = cmd["cmd"] as? String else {
                 send(["ok": false, "code": "INVALID_PARAMS", "message": "not a JSON command"])
@@ -533,10 +621,21 @@ struct Helper {
                     guard let s = session else { throw Fail(code: "INVALID_STATE", message: "not open") }
                     try s.begin(index: cmd["index"] as? Int ?? 0)
                     send(["ok": true])
+                case "monitor":
+                    try await ensureAccess(.audio, "Microphone")
+                    monitor?.stop()
+                    monitor = try MicMonitor(deviceId: (cmd["mic"] as? [String: Any])?["deviceId"] as? String)
+                    send(["ok": true])
+                case "mute":
+                    guard let s = session else { throw Fail(code: "INVALID_STATE", message: "not open") }
+                    let on = cmd["on"] as? Bool ?? true
+                    s.q.sync { s.micMuted = on }
+                    send(["ok": true])
                 case "end":
                     guard let s = session else { throw Fail(code: "INVALID_STATE", message: "not open") }
                     send(try await s.end())
                 case "close", "quit":
+                    monitor?.stop()
                     await session?.close()
                     send(["ok": true])
                     exit(0)

@@ -143,6 +143,8 @@ fn build() -> Vec<ToolDef> {
         tool!("recording.stop", "Stop and save to the save folder. `wait` blocks until the file exists.", StopParams => StopResult, Capture, ALL, Some(ACTIVE), ["record", "stop"]),
         tool!("recording.cancel", "Stop and discard the recording (moved to the Trash).", ConfirmParams => CancelResult, Destructive, ALL, Some(CANCELLABLE), ["record", "cancel"]),
         tool!("recording.status", "Current recorder state, elapsed time and any jobs still saving.", Empty => RecorderStatus, ReadOnly, ALL, None, ["record", "status"]),
+        tool!("audio.monitor", "Mic check before recording: send audio.level events without recording. Renew every few seconds.", MonitorParams => MonitorResult, Capture, HUMAN, Some(&[S::Idle, S::Failed]), ["audio", "monitor"]),
+        tool!("recording.setMicMuted", "Mute or unmute the microphone. Muted time is recorded as silence.", MicMuteParams => RecorderStatus, Mutating, ALL, Some(ACTIVE), ["record", "mute"]),
         tool!("recording.mark", "Add a marker at the current time.", MarkParams => MarkResult, Mutating, ALL, Some(ACTIVE), ["record", "mark"]),
         // settings
         tool!("settings.get", "Read all settings or one dotted path.", SettingsGetParams => Value, ReadOnly, ALL, None, ["settings", "get"]),
