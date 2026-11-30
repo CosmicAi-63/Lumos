@@ -23,6 +23,21 @@
       if (n < 1e9) return `${(n / 1e6).toFixed(1)} MB`;
       return `${(n / 1e9).toFixed(2)} GB`;
     },
+    // "just now", "a minute ago", "5 minutes ago", "an hour ago", "1 day ago", "3 days ago",
+    // "a week ago", "a month ago", "a year ago". Future times (clock skew) read "just now".
+    fmtAgo(iso, now = Date.now()) {
+      const s = Math.floor((now - new Date(iso).getTime()) / 1000);
+      if (!(s >= 60)) return 'just now';
+      const units = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
+      for (const [unit, size] of units) {
+        const n = Math.floor(s / size);
+        if (n > 1) return `${n} ${unit}s ago`;
+        if (n === 1) return unit === 'day' ? '1 day ago' : `${unit === 'hour' ? 'an' : 'a'} ${unit} ago`;
+      }
+      return 'just now';
+    },
+    // "Nov 25, 2026 at 3:04 PM": the exact time, for tooltips and the menu header.
+    fmtDate: (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
     esc: (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     errText: (e) => (e && e.message) || String(e),
     basename: (p) => String(p || '').split('/').pop(),

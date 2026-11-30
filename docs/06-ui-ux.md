@@ -100,8 +100,10 @@ A light popover that drops down from the menu-bar icon, like Loom's. Lumos has n
 
 ## Library window
 
-- **Grid** of thumbnails with title, date, duration and a status chip (Ready, Recovered, Imported). It has search (title, markers, transcript), sort, and filters by tag or origin.
+- **Grid** of thumbnails with title, duration, size and a relative time ("just now", "5 minutes ago", "1 day ago", "a week ago", "a year ago"); the exact date shows on hover. Imported recordings say so. It has search (title, markers, transcript), sort, and filters by tag or origin.
   Tools: `library.list`, `library.get`.
+- **Right-click menu** on a recording, also opened by its ⋯ button or Shift+F10. The top shows the recording's name and when it was made. Items: Show in Finder, Rename (inline), Transcribe / Show Transcript, Export ▸ (one entry per preset), Move to Trash. Move to Trash asks for a second click. Arrow keys, Enter and Esc work.
+  Tools: `library.reveal`, `library.update`, `transcript.create`, `transcript.get`, `export.create`, `library.delete`.
 - **Detail view:**
   - Player.
   - Timeline with markers and trim handles. Cuts come in M2+. Tools: `edit.trim`, `edit.cut`.
