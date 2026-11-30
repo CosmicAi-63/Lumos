@@ -387,6 +387,31 @@
   const pane = (name, body) => `<section class="pane" data-name="${esc(name)}"><h2>${esc(name)}</h2>${body}</section>`;
   const group = (...rows) => `<div class="group">${rows.join('')}</div>`;
 
+  // Updates: this version, what GitHub has, and a button to check now. A check that couldn't reach
+  // GitHub says so, so it never reads as "up to date".
+  function updatesPane(u) {
+    let status, action = '';
+    if (!u) status = 'Checking for updates…';
+    else if (u.error) status = esc(u.error);
+    else if (u.available) {
+      status = `Lumos ${esc(u.latest)} is available.`;
+      action = u.canInstall ? '<button class="btn" data-act="install-update">Update now</button>' : '<button class="btn" data-act="releases">Download</button>';
+    } else status = 'You have the latest version.';
+    const rows = [`<div class="set-row"><div class="set-label"><span>${u && u.current ? `Lumos ${esc(u.current)}` : 'Lumos'}</span><span class="hint" role="status">${status}</span></div>
+      <div class="set-control">${action}<button class="btn" data-act="check-update" ${u ? '' : 'disabled'}>Check for updates</button></div></div>`];
+    if (u && u.available && !u.canInstall && u.reason) rows.push(`<div class="set-row"><div class="set-label"><span class="hint">${esc(u.reason)}</span></div></div>`);
+    if (u && u.failed) rows.push(`<div class="set-row"><div class="set-label"><span>The last update didn't install</span><span class="hint">${esc(u.failed)}</span></div></div>`);
+    return pane('Updates', `${group(...rows)}<p class="hint note-below">Lumos checks GitHub for a new version when it starts and at most every half hour. The check sends nothing about you or your recordings.</p>`);
+  }
+  // Swap in the Updates pane once a check answers, keeping whether it's the section on screen.
+  function fillUpdates(u) {
+    const old = view.querySelector('.pane[data-name="Updates"]');
+    if (!old) return;
+    const hidden = old.hidden;
+    old.outerHTML = updatesPane(u);
+    view.querySelector('.pane[data-name="Updates"]').hidden = hidden;
+  }
+
   async function renderSettings() {
     const [s, health, cams, mics] = await Promise.all([
       lumos.call('settings.get'),
@@ -457,6 +482,7 @@
         `<div class="set-block"><div class="set-label"><span>Connect an MCP client</span><span class="hint">Add this to Claude, Cursor or any MCP client.</span></div>
           <pre class="code" id="mcp">${esc(mcp)}</pre><div><button class="btn" data-act="copy-mcp">Copy</button></div></div>`,
       ))}
+      ${updatesPane(null)}
       ${pane('Status', `${group(perms)}${paneHint}
         <h3>Problems</h3>${group(problems)}
         <p class="hint note-below">Capture engine: ${esc(health.backend)} · ${esc(health.ffmpeg || 'ffmpeg not found')}</p>`)}
@@ -473,6 +499,8 @@
       )}`)}
     </div></div>`;
     buildSideNav();
+    lumos.invoke('check_update', { force: false })
+      .then(fillUpdates, () => fillUpdates({ error: 'Couldn\'t check for updates. Try again.' }));
   }
 
   // One section at a time; the sidebar lists them by title.
@@ -520,6 +548,17 @@
       } else if (el.dataset.act === 'copy-mcp') {
         await navigator.clipboard.writeText(document.getElementById('mcp').textContent);
         toast('Copied');
+      } else if (el.dataset.act === 'check-update') {
+        el.disabled = true;
+        el.textContent = 'Checking…';
+        fillUpdates(await lumos.invoke('check_update', { force: true }).catch(() => ({ error: 'Couldn\'t check for updates. Try again.' })));
+      } else if (el.dataset.act === 'install-update') {
+        el.disabled = true;
+        el.textContent = 'Updating…';
+        // Lumos quits once the download checks out; the installer reopens the new version.
+        try { await lumos.invoke('install_update'); } catch (e) { el.disabled = false; el.textContent = 'Update now'; throw e; }
+      } else if (el.dataset.act === 'releases') {
+        await lumos.invoke('open_link', { kind: 'releases' });
       }
     } catch (e) { fail(e); }
   });
