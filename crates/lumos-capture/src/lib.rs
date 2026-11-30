@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use lumos_model::{ToolError, ToolResult};
 use lumos_model::manifest::TrackKind;
-use lumos_model::sources::{CaptureSource, Device, Display, PermissionStatus};
+use lumos_model::sources::{CaptureSource, Device, Display, Permission, PermissionStatus};
 
 /// What one recording captures.
 #[derive(Debug, Clone)]
@@ -77,6 +77,13 @@ pub trait CaptureBackend: Send + Sync {
     /// Ask the OS for Screen Recording. On macOS this shows the system dialog and registers the app
     /// in the Screen Recording list. Does nothing on backends that need no permission.
     async fn request_screen_access(&self) {}
+    /// Ask the OS for one permission: its own dialog for camera and microphone, the Settings prompt
+    /// for Screen Recording and Accessibility. Returns once the dialog is answered or shown.
+    async fn request_permission(&self, permission: Permission) {
+        if permission == Permission::Screen {
+            self.request_screen_access().await;
+        }
+    }
     async fn displays(&self) -> ToolResult<Vec<Display>>;
     /// Windows that can be recorded (visible, normal windows of other apps).
     async fn windows(&self) -> ToolResult<Vec<lumos_model::sources::WindowInfo>> {

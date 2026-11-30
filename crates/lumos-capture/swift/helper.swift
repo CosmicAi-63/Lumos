@@ -5,6 +5,7 @@
 //
 //   {"cmd":"permissions"}
 //   {"cmd":"devices"}
+//   {"cmd":"request","media":"camera"|"microphone"}   shows macOS's dialog if not asked yet
 //   {"cmd":"open","dir":"<bundle>","source":{...},"fps":30,"maxShortSide":null|1080,
 //    "encoder":"hardware"|"software","screenBitrate":null|bps,"cameraBitrate":null|bps,
 //    "showCursor":bool,"highlightClicks":bool,"hide":{"desktopIcons","menuBar","dock","notifications":bool},"mic":null|{"deviceId":..},"system":bool,"camera":null|{"deviceId":..}}
@@ -612,6 +613,13 @@ struct Helper {
                 switch name {
                 case "permissions": send(permissions())
                 case "devices": send(devices())
+                case "request":
+                    let media: AVMediaType = (cmd["media"] as? String) == "camera" ? .video : .audio
+                    var granted = AVCaptureDevice.authorizationStatus(for: media) == .authorized
+                    if AVCaptureDevice.authorizationStatus(for: media) == .notDetermined {
+                        granted = await AVCaptureDevice.requestAccess(for: media)
+                    }
+                    send(["ok": true, "granted": granted])
                 case "windows": send(try await windows())
                 case "open":
                     if session != nil { throw Fail(code: "INVALID_STATE", message: "already open") }

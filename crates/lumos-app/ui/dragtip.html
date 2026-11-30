@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Lumos</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* Floats over the bottom of System Settings while a permission is being switched on.
+       Drag the icon onto the list above; the app tracks the System Settings window and moves this with it. */
+    html, body { background: transparent; overflow: hidden; }
+    .tip { position: absolute; inset: 10px 12px 14px; display: flex; align-items: center; gap: 18px; padding: 14px 18px 14px 14px; border-radius: 20px;
+      background: rgba(250,247,243,.97); box-shadow: 0 16px 40px rgba(40,24,10,.28), 0 0 0 1px rgba(40,24,10,.09);
+      animation: tip-in 520ms var(--ease-smooth-out) both; }
+    @keyframes tip-in { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+    .well { position: relative; flex: none; display: grid; place-items: center; width: 78px; height: 78px; border-radius: 18px;
+      background: rgba(255,255,255,.7); cursor: grab; }
+    .well::before { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 2px dashed var(--coral-400); animation: breathe 2.2s var(--ease-in-out) infinite; }
+    @keyframes breathe { 50% { opacity: .45; } }
+    .well img { width: 58px; height: 58px; pointer-events: none; filter: drop-shadow(0 4px 8px rgba(106,26,8,.22)); transition: transform var(--duration-fast) var(--ease-smooth-out); }
+    .well:hover img { transform: scale(1.06) translateY(-2px); }
+    .well:active { cursor: grabbing; }
+    .txt { flex: 1; min-width: 0; }
+    .txt b { display: block; font-size: 16px; letter-spacing: -.01em; margin-bottom: 3px; }
+    .txt span { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; }
+    .arrow { flex: none; color: var(--coral-500); animation: bob 1.8s var(--ease-in-out) infinite; }
+    @keyframes bob { 50% { transform: translateY(-5px); } }
+    .x { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); opacity: .6; }
+    .x:hover { opacity: 1; background: rgba(40,24,10,.06); }
+    @media (prefers-reduced-motion: reduce) { .tip, .well::before, .arrow { animation: none; } }
+  </style>
+</head>
+<body>
+  <div class="tip">
+    <div class="well" id="well" title="Drag Lumos into the list" role="img" aria-label="Lumos app icon. Drag it into the list above.">
+      <img src="lumos-icon.png" alt="" draggable="false">
+    </div>
+    <div class="txt">
+      <b id="title">Drag Lumos into the list</b>
+      <span id="sub"></span>
+    </div>
+    <svg class="arrow" width="30" height="44" viewBox="0 0 30 44" fill="none" aria-hidden="true"><path d="M9 40C9 24 13 13 22 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M13 6.5 22 4.5l1.5 9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <button class="x" id="close" type="button" aria-label="Close">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <script src="lumos.js"></script>
+  <script>
+    (() => {
+      const kind = new URLSearchParams(location.search).get('kind');
+      const list = kind === 'screen' ? 'Screen & System Audio Recording' : 'Accessibility';
+      document.getElementById('sub').textContent =
+        `Drop it on the ${list} list above, then make sure its switch is on. Already there? Just switch it on.`;
+      // A native drag of Lumos.app, so System Settings accepts the drop like one from Finder.
+      document.getElementById('well').addEventListener('mousedown', (e) => {
+        if (e.button === 0) lumos.invoke('start_app_drag').catch(() => {});
+      });
+      document.getElementById('close').addEventListener('click', () => lumos.invoke('hide_drag_tip'));
+    })();
+  </script>
+</body>
+</html>

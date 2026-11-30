@@ -83,6 +83,23 @@ pub enum Permission {
     Accessibility,
 }
 
+/// Ask macOS for one permission.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PermissionRequestParams {
+    pub permission: Permission,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionRequestResult {
+    pub permission: Permission,
+    /// The state right after asking. Screen Recording stays `denied` until the app restarts.
+    pub state: PermissionState,
+    /// Screen Recording only takes effect after the app quits and reopens.
+    pub needs_relaunch: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionStatus {
@@ -95,5 +112,14 @@ pub struct PermissionStatus {
 impl PermissionStatus {
     pub fn all(state: PermissionState) -> Self {
         Self { screen: state, camera: state, microphone: state, accessibility: state }
+    }
+
+    pub fn get(&self, p: Permission) -> PermissionState {
+        match p {
+            Permission::Screen => self.screen,
+            Permission::Camera => self.camera,
+            Permission::Microphone => self.microphone,
+            Permission::Accessibility => self.accessibility,
+        }
     }
 }

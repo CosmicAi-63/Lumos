@@ -29,8 +29,8 @@ Lumos runs on macOS 14 (Sonoma) or later on Apple Silicon (M1 and newer). Window
      ```bash
      xattr -dr com.apple.quarantine /Applications/Lumos.app
      ```
-2. **Find it in the menu bar.** Lumos has no Dock icon. Click its icon at the top right of the screen.
-3. **Allow access.** On your first recording, macOS asks for Screen Recording, Camera and Microphone access. After you turn on Screen Recording, quit and reopen Lumos.
+2. **Follow the welcome guide.** The first time Lumos opens, it walks you through access: click **Allow** for Camera and Microphone, and for Accessibility and Screen & System Audio Recording it opens System Settings with a Lumos icon you drag into the list. It then quits and reopens itself so Screen Recording takes effect. You can open the guide again from the menu-bar icon's right-click menu (**Welcome Guide**).
+3. **Find it in the menu bar.** After the guide, Lumos has no Dock icon. Click its icon at the top right of the screen.
 4. **Record.** Pick a screen, window or area, then use the floating toolbar to start, pause, resume, restart, cancel or stop. Recordings go to `~/Movies/Lumos`. You can change the folder in Settings.
 
 ### Updating

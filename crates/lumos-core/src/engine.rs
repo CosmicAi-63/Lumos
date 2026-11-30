@@ -9,7 +9,7 @@ use lumos_model::events::{self, Event};
 use lumos_model::jobs::JobKind;
 use lumos_model::recorder::{ClientInfo, RecorderState};
 use lumos_model::settings::Settings;
-use lumos_model::sources::PermissionState;
+use lumos_model::sources::{Permission, PermissionRequestParams, PermissionRequestResult, PermissionState};
 use lumos_model::{ErrorCode, PROTOCOL_VERSION, ToolError, ToolResult};
 use lumos_rpc::paths::Paths;
 use lumos_rpc::{ConnCtx, Dispatch};
@@ -188,6 +188,13 @@ impl Inner {
                 json(Empty {})
             }
             "permissions.status" => json(self.backend.permissions().await),
+            "permissions.request" => {
+                let p: PermissionRequestParams = parse(params)?;
+                self.backend.request_permission(p.permission).await;
+                let state = self.backend.permissions().await.get(p.permission);
+                let needs_relaunch = p.permission == Permission::Screen && state != PermissionState::Granted;
+                json(PermissionRequestResult { permission: p.permission, state, needs_relaunch })
+            }
             "sources.displays" => json(self.backend.displays().await?),
             "sources.windows" => json(self.backend.windows().await?),
             "sources.cameras" => json(self.backend.cameras().await?),

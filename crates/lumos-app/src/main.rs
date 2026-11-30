@@ -5,6 +5,7 @@
 //! The web UI never touches devices or files itself: every action is one engine
 //! tool, reached through the `call` command. See docs/06-ui-ux.md.
 
+mod onboarding;
 mod update;
 
 use std::process::Command;
@@ -119,7 +120,7 @@ async fn call(state: State<'_, Arc<App>>, method: String, params: Option<Value>)
 fn show_window(app: AppHandle, label: String) -> Result<(), String> {
     let w = app.get_webview_window(&label).ok_or_else(|| format!("no window '{label}'"))?;
     w.show().map_err(|e| e.to_string())?;
-    if label == "main" || label == "menu" || label == "notes" {
+    if label == "main" || label == "menu" || label == "notes" || label == "onboarding" {
         w.set_focus().map_err(|e| e.to_string())?;
         if label == "notes" {
             let _ = app.emit_to("notes", "window-shown", ());
@@ -546,7 +547,9 @@ fn main() {
     let builder = builder.plugin(tauri_nspanel::init());
     let built = builder
         .manage(app_state.clone())
-        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_privacy_pane, check_update, install_update, open_link, quit])
+        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_privacy_pane, check_update, install_update, open_link, quit,
+            onboarding::onboarding_state, onboarding::onboarding_save, onboarding::onboarding_finish, onboarding::relaunch,
+            onboarding::show_drag_tip, onboarding::hide_drag_tip, onboarding::start_app_drag])
         .setup(move |app| {
             // Lumos lives in the menu bar: no Dock icon, no Dock bounce.
             app.set_activation_policy(ActivationPolicy::Accessory);
@@ -557,6 +560,7 @@ fn main() {
                 &[
                     &MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?,
                     &MenuItem::with_id(app, "library", "Library", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "welcome", "Welcome Guide", true, None::<&str>)?,
                     &PredefinedMenuItem::separator(app)?,
                     &MenuItem::with_id(app, "quit", "Quit Lumos", true, Some("CmdOrCtrl+Q"))?,
                 ],
@@ -570,6 +574,7 @@ fn main() {
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "settings" => open_main_tab(app, "settings"),
                     "library" => open_main_tab(app, "library"),
+                    "welcome" => onboarding::open(app),
                     "quit" => {
                         let app = app.clone();
                         tauri::async_runtime::spawn(async move {
@@ -628,9 +633,15 @@ fn main() {
                     }
                 }
             }
+            onboarding::maybe_show(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "onboarding" {
+                if let tauri::WindowEvent::Destroyed = event {
+                    onboarding::on_closed(window.app_handle());
+                }
+            }
             // The popover closes when you click anywhere else.
             if window.label() == "menu" {
                 if let tauri::WindowEvent::Focused(false) = event {
