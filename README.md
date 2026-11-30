@@ -4,9 +4,17 @@ An open-source, local-first screen and camera recorder in the spirit of Loom.
 
 Pick a screen, window or area, and record it with your mic, system audio and a camera bubble. When you stop, an MP4 lands in your folder. No account, no cloud, no telemetry.
 
-<img src="docs/images/lumos-hero.png" alt="Lumos menu-bar popover on a Mac desktop: pick a display, window or area, camera and microphone, then Start recording" width="880">
+## Install
 
-**[⬇ Download for Mac (Apple Silicon)](https://github.com/CosmicAi-63/Lumos/releases/latest/download/Lumos-macos-arm64.dmg)** · or run `npx lumos-recorder` · [All releases](https://github.com/CosmicAi-63/Lumos/releases)
+**[⬇ Download for Mac (Apple Silicon)](https://github.com/CosmicAi-63/Lumos/releases/latest/download/Lumos-macos-arm64.dmg)**, or install from the terminal:
+
+```bash
+npx lumos-recorder
+```
+
+macOS 14 or later on an M-series Mac. Everything Lumos needs, including ffmpeg, is inside the app. [All releases](https://github.com/CosmicAi-63/Lumos/releases)
+
+<img src="docs/images/lumos-hero.png" alt="Lumos on a Mac desktop: the menu-bar popover for picking what to record, the recording toolbar, and the camera bubble" width="880">
 
 ## Quick start
 
