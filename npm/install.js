@@ -85,8 +85,10 @@ async function main() {
     ok('xattr', ['-dr', 'com.apple.quarantine', target]);
     say(`installed Lumos ${version} in ${dir}`);
 
-    const ffmpeg = ok('/bin/sh', ['-c', 'command -v ffmpeg']) || ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].some((p) => fs.existsSync(p));
-    if (!ffmpeg) say('Lumos needs ffmpeg to save recordings. Install it with: brew install ffmpeg');
+    // Lumos 0.3.0 and later bundle ffmpeg; older releases need it installed.
+    const bundled = fs.existsSync(path.join(target, 'Contents/MacOS/ffmpeg'));
+    const onPath = ok('/bin/sh', ['-c', 'command -v ffmpeg']) || ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].some((p) => fs.existsSync(p));
+    if (!bundled && !onPath) say('This Lumos needs ffmpeg to save recordings. Install it with: brew install ffmpeg');
 
     if (!process.env.LUMOS_NO_OPEN) {
       ok('open', [target]);

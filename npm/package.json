@@ -1,6 +1,6 @@
 {
   "name": "lumos-recorder",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Install or update Lumos, the open-source screen and camera recorder for macOS.",
   "bin": { "lumos-recorder": "install.js" },
   "files": ["install.js", "README.md"],

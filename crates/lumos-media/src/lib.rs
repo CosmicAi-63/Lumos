@@ -1,6 +1,5 @@
-//! Media post-processing. M0 drives the `ffmpeg`/`ffprobe` command-line tools;
-//! linking the FFmpeg libraries (LGPL build) replaces this later without
-//! changing these signatures.
+//! Media post-processing. Drives the `ffmpeg`/`ffprobe` command-line tools. Lumos.app ships its own
+//! LGPL build of both next to its executable (scripts/build-ffmpeg.sh), so nothing needs installing.
 //!
 //! Overrides: `LUMOS_FFMPEG`, `LUMOS_FFPROBE`, `LUMOS_TEST_VCODEC`.
 
@@ -11,7 +10,7 @@ use tokio::process::Command;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
-    #[error("ffmpeg not found ({0}); install it (brew install ffmpeg) or set LUMOS_FFMPEG")]
+    #[error("ffmpeg not found ({0}); reinstall Lumos, or install ffmpeg (brew install ffmpeg) or set LUMOS_FFMPEG")]
     Missing(String),
     #[error("{tool} failed: {stderr}")]
     Failed { tool: &'static str, stderr: String },
@@ -25,14 +24,22 @@ pub type Result<T> = std::result::Result<T, MediaError>;
 /// `/usr/bin:/bin:/usr/sbin:/sbin` as its PATH, so `ffmpeg` from Homebrew is invisible without these.
 const EXTRA_BIN_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin"];
 
-/// The binary to run for `name`: the `env_var` override, else the first match on PATH or in
-/// [`EXTRA_BIN_DIRS`], else the bare name (so the error says what is missing).
+/// Where an installed Lumos.app keeps its bundled tools, for the `lumos` CLI and `lumosd`, which run
+/// outside the app.
+const APP_BIN_DIRS: &[&str] = &["/Applications/Lumos.app/Contents/MacOS", "~/Applications/Lumos.app/Contents/MacOS"];
+
+/// The binary to run for `name`: the `env_var` override, else the copy bundled next to this
+/// executable (inside Lumos.app), else the first match on PATH, in [`EXTRA_BIN_DIRS`] or in an
+/// installed Lumos.app, else the bare name (so the error says what is missing).
 pub fn resolve_binary(name: &str, env_var: &str) -> PathBuf {
     if let Some(p) = std::env::var_os(env_var) {
         return PathBuf::from(p);
     }
+    let beside_exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let path_dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    find_in(name, path_dirs.into_iter().chain(EXTRA_BIN_DIRS.iter().map(PathBuf::from)))
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let app_dirs = APP_BIN_DIRS.iter().map(|d| d.strip_prefix("~/").map(|rest| home.join(rest)).unwrap_or_else(|| PathBuf::from(d)));
+    find_in(name, beside_exe.into_iter().chain(path_dirs).chain(EXTRA_BIN_DIRS.iter().map(PathBuf::from)).chain(app_dirs))
 }
 
 /// The first `dir/name` that is a file, else the bare `name`.
