@@ -419,6 +419,13 @@
   }
   window.addEventListener('focus', () => { open = null; err = null; enter(); refresh().then(saveStart); });
 
+  // The toolbar's mic button flips the same switch.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== 'micOn') return;
+    prefs.micOn = store.get('micOn', true);
+    update();
+  });
+
   new ResizeObserver(sizeWindow).observe(card);
 
   render();

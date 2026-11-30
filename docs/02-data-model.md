@@ -269,6 +269,7 @@ These are delivered as JSON-RPC notifications `event { type, ts, data }`. Topics
 |---|---|---|
 | `recorder.stateChanged` | On change | `RecorderStatus` |
 | `recorder.tick` | 1 Hz while recording | `{ elapsedUs, bytesWritten, droppedFrames }` |
+| `audio.level` | 10 Hz while recording with a mic, or during an `audio.monitor` mic check | `{ recordingId?, mic: [0–1, …] }`: about four levels per event, 0 while muted; no `recordingId` for a mic check |
 | `recorder.warning` | On occurrence | `{ code, message }`. Codes: `MIC_DISCONNECTED`, `CAMERA_DISCONNECTED`, `WINDOW_CLOSED`, `FRAMES_DROPPED`, `DISK_LOW` |
 | `audio.levels` | 15 Hz, only if subscribed | `{ mic: { rms, peak }, system: { rms, peak } }` in dBFS |
 | `recording.ready` | Once per recording | `{ recordingId, outputPath, bundlePath, durationUs }` |

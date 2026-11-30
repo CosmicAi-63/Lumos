@@ -183,6 +183,22 @@ body.toolbar { display: flex; justify-content: flex-start; align-items: flex-sta
 .tb.text.danger { background: var(--danger); color: #fff; }
 .tb.text.danger:hover { background: var(--danger-hover); }
 .sep { width: 28px; height: 1px; background: rgba(255,255,255,.14); margin: 4px 0; }
+/* Mic: mute toggle over a live level line. Muting is an icon morph: the slash draws in across the
+   mic (stroke-dashoffset) while a mask cuts the same line out of the mic beneath it. */
+.tb.mic .wave { display: none; }
+.tb.mic.check { height: 50px; grid-template-rows: 20px 12px; align-content: center; gap: 5px; }
+.tb.mic.check .wave { display: block; }
+.mic-icon { transition: color var(--duration-fast) var(--ease-in-out); }
+.mic-icon .slash, .mic-icon .cut { stroke-dasharray: 19 40; stroke-dashoffset: 20; transition: stroke-dashoffset var(--duration-fast) var(--ease-in-out); }
+.tb.mic[aria-pressed="true"], .tb.mic[aria-pressed="true"]:hover { color: #ff8a8e; }
+.tb.mic[aria-pressed="true"] .slash, .tb.mic[aria-pressed="true"] .cut { stroke-dashoffset: 0; }
+.tb.mic.pop .mic-icon { animation: mic-pop var(--duration-fast) var(--ease-bounce); }
+@keyframes mic-pop { 40% { transform: scale(.86); } }
+.wave { width: 32px; height: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .mic-icon, .mic-icon .slash, .mic-icon .cut { transition: none; }
+  .tb.mic.pop .mic-icon { animation: none; }
+}
 .pill .time { min-width: 0; margin: 2px 0 4px; font-size: 13px; font-weight: 700; color: #c4c4ca; }
 .pill .time.paused { animation: pulse 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .pill .time.paused { animation: none; opacity: .6; } }

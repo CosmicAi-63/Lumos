@@ -60,6 +60,9 @@ pub struct RecorderStatus {
     pub source: Option<ActiveSource>,
     pub camera_enabled: bool,
     pub mic_enabled: bool,
+    /// The mic is recording silence (`recording.setMicMuted`).
+    #[serde(default)]
+    pub mic_muted: bool,
     pub system_audio: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<ClientInfo>,
@@ -80,6 +83,7 @@ impl RecorderStatus {
             source: None,
             camera_enabled: false,
             mic_enabled: false,
+            mic_muted: false,
             system_audio: false,
             started_by: None,
             stats: RecorderStats::default(),

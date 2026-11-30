@@ -8,6 +8,7 @@ mod finalize;
 mod fsutil;
 mod jobs;
 mod library;
+mod monitor;
 mod policy;
 mod recorder;
 mod settings;

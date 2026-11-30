@@ -50,6 +50,8 @@ pub(crate) struct Inner {
     pub jobs: Jobs,
     pub events: broadcast::Sender<Event>,
     pub recorder: tokio::sync::Mutex<Recorder>,
+    /// Mic check before recording (`audio.monitor`). Never locked while holding `recorder`.
+    pub monitor: tokio::sync::Mutex<Option<crate::monitor::Monitor>>,
     shutdown: Notify,
     shutting_down: AtomicBool,
 }
@@ -74,6 +76,7 @@ impl Engine {
             jobs: Jobs::new(events.clone()),
             events,
             recorder: tokio::sync::Mutex::new(Recorder::default()),
+            monitor: tokio::sync::Mutex::new(None),
             shutdown: Notify::new(),
             shutting_down: AtomicBool::new(false),
             paths: opts.paths,
@@ -212,6 +215,11 @@ impl Inner {
             "recording.status" => {
                 let rec = self.recorder.lock().await;
                 json(self.status(&rec))
+            }
+            "audio.monitor" => json(self.monitor(parse(params)?).await?),
+            "recording.setMicMuted" => {
+                let p: MicMuteParams = parse(params)?;
+                json(self.set_mic_muted(p.muted).await?)
             }
             "recording.mark" => {
                 let p: MarkParams = parse(params)?;

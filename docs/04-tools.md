@@ -74,6 +74,8 @@ Shared error codes are listed in [Architecture → Wire protocol](01-architectur
 | `recording.cancel` | D | preparing, countdown, recording, paused | U L A | `{ confirm: true }` | `{ recordingId, discarded: true }` |
 | `recording.restart` | D·C | countdown, recording, paused | U L A* | `{ confirm: true }` | `RecorderStatus` (new `recordingId`) |
 | `recording.status` | R | any | U L A | — | `RecorderStatus` |
+| `audio.monitor` | C | idle | U L | `{ on: bool, deviceId?: string }` | `{ monitoring }`: mic check, sends `audio.level`; stops 6 s after the last `on: true` |
+| `recording.setMicMuted` | M | recording, paused | U L A | `{ muted: bool }` | `RecorderStatus` (with `micMuted`) |
 | `recording.mark` | M | recording, paused | U L A | `{ label?: string }` | `{ markerId, atUs }` |
 | `recording.dismissError` | M | failed | U L | — | `RecorderStatus` (idle) |
 

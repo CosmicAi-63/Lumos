@@ -301,3 +301,55 @@ async fn max_duration_stops_and_saves_by_itself() {
     assert!((800_000..1_800_000).contains(&dur), "{dur}");
     h.server.abort();
 }
+
+#[tokio::test]
+async fn mic_mute_is_reported_and_needs_a_recording_with_a_mic() {
+    let h = harness().await;
+    let c = connect(&h, "cli").await;
+    set_save_folder(&c, &h.save).await;
+
+    let err = c.call("recording.setMicMuted", json!({ "muted": true })).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidState);
+
+    let st = c.call("recording.start", json!({ "countdownSeconds": 0, "mic": { "enabled": true } })).await.unwrap();
+    assert_eq!(st["micMuted"], false);
+    let muted = c.call("recording.setMicMuted", json!({ "muted": true })).await.unwrap();
+    assert_eq!(muted["micMuted"], true);
+    // Muting survives a pause, and the status reports it.
+    c.call("recording.pause", json!({})).await.unwrap();
+    assert_eq!(c.call("recording.status", json!({})).await.unwrap()["micMuted"], true);
+    let unmuted = c.call("recording.setMicMuted", json!({ "muted": false })).await.unwrap();
+    assert_eq!(unmuted["micMuted"], false);
+    c.call("recording.cancel", json!({ "confirm": true })).await.unwrap();
+
+    c.call("recording.start", json!({ "countdownSeconds": 0, "mic": { "enabled": false } })).await.unwrap();
+    let err = c.call("recording.setMicMuted", json!({ "muted": true })).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidState);
+    c.call("recording.cancel", json!({ "confirm": true })).await.unwrap();
+    h.server.abort();
+}
+
+#[tokio::test]
+async fn mic_check_streams_levels_and_ends_when_recording_starts() {
+    let h = harness().await;
+    let c = connect(&h, "cli").await;
+    set_save_folder(&c, &h.save).await;
+    c.call("events.subscribe", json!({ "topics": ["audio."] })).await.unwrap();
+    let mut events = c.take_events().unwrap();
+
+    assert_eq!(c.call("audio.monitor", json!({ "on": true })).await.unwrap()["monitoring"], true);
+    let ev = tokio::time::timeout(Duration::from_secs(2), events.recv()).await.unwrap().unwrap();
+    assert_eq!(ev.kind, "audio.level");
+    assert_eq!(ev.data["mic"], json!([0.5]));
+
+    // Starting a recording ends the check; it can't be started again while recording.
+    c.call("recording.start", json!({ "countdownSeconds": 0 })).await.unwrap();
+    sleep(Duration::from_millis(250)).await;
+    while events.try_recv().is_ok() {}
+    sleep(Duration::from_millis(400)).await;
+    assert!(events.try_recv().is_err(), "the mic check kept sending levels after recording started");
+    let err = c.call("audio.monitor", json!({ "on": true })).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidState);
+    c.call("recording.cancel", json!({ "confirm": true })).await.unwrap();
+    h.server.abort();
+}

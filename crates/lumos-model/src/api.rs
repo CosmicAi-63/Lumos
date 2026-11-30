@@ -163,6 +163,29 @@ pub struct CancelResult {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MonitorParams {
+    /// True starts or renews the mic check; it stops 6 s after the last renewal. False stops it.
+    pub on: bool,
+    /// Microphone to read; `None` = system default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorResult {
+    pub monitoring: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MicMuteParams {
+    /// True records silence on the mic track until set back to false.
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MarkParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
