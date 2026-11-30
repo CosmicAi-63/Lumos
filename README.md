@@ -4,17 +4,15 @@ An open-source, local-first screen and camera recorder in the spirit of Loom.
 
 Pick a screen, window or area, and record it with your mic, system audio and a camera bubble. When you stop, an MP4 lands in your folder. No account, no cloud, no telemetry.
 
+<img src="docs/images/lumos-hero.png" alt="Lumos menu-bar popover on a Mac desktop: pick a display, window or area, camera and microphone, then Start recording" width="880">
+
 **[⬇ Download for Mac (Apple Silicon)](https://github.com/CosmicAi-63/Lumos/releases/latest/download/Lumos-macos-arm64.dmg)** · or run `npx lumos-recorder` · [All releases](https://github.com/CosmicAi-63/Lumos/releases)
 
 ## Quick start
 
 Lumos runs on macOS 14 (Sonoma) or later on Apple Silicon (M1 and newer). Windows, Linux and Intel Macs are not supported yet.
 
-1. **Install ffmpeg.** Lumos uses it to put the final video together. With [Homebrew](https://brew.sh):
-   ```bash
-   brew install ffmpeg
-   ```
-2. **Install Lumos**, either way:
+1. **Install Lumos**, either way. Everything it needs is inside the app, including ffmpeg, so there's nothing else to install.
    - **With npm** (Node 18 or later). This downloads the latest Lumos, puts it in Applications and opens it, with no Gatekeeper step:
      ```bash
      npx lumos-recorder
@@ -23,9 +21,9 @@ Lumos runs on macOS 14 (Sonoma) or later on Apple Silicon (M1 and newer). Window
      ```bash
      xattr -dr com.apple.quarantine /Applications/Lumos.app
      ```
-3. **Find it in the menu bar.** Lumos has no Dock icon. Click its icon at the top right of the screen.
-4. **Allow access.** On your first recording, macOS asks for Screen Recording, Camera and Microphone access. After you turn on Screen Recording, quit and reopen Lumos.
-5. **Record.** Pick a screen, window or area, then use the floating toolbar to start, pause, resume, restart, cancel or stop. Recordings go to `~/Movies/Lumos`. You can change the folder in Settings.
+2. **Find it in the menu bar.** Lumos has no Dock icon. Click its icon at the top right of the screen.
+3. **Allow access.** On your first recording, macOS asks for Screen Recording, Camera and Microphone access. After you turn on Screen Recording, quit and reopen Lumos.
+4. **Record.** Pick a screen, window or area, then use the floating toolbar to start, pause, resume, restart, cancel or stop. Recordings go to `~/Movies/Lumos`. You can change the folder in Settings.
 
 ### Updating
 
@@ -73,7 +71,7 @@ See the [roadmap](docs/08-roadmap.md).
 
 ## Build from source
 
-You need Rust (stable), the Xcode Command Line Tools (`xcode-select --install`) for the Swift capture helper, and ffmpeg and ffprobe on your PATH.
+You need Rust (stable), the Xcode Command Line Tools (`xcode-select --install`) for the Swift capture helper. `scripts/build-ffmpeg.sh` builds the bundled ffmpeg (about 5 minutes, once); until then a dev build uses ffmpeg from your PATH (`brew install ffmpeg`).
 
 ```bash
 git clone https://github.com/CosmicAi-63/Lumos.git

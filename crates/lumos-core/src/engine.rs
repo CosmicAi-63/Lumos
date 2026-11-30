@@ -329,7 +329,7 @@ impl Inner {
             problem("PERMISSION_DENIED", "Screen Recording permission is not granted".into(), "System Settings → Privacy & Security → Screen Recording");
         }
         if ffmpeg.is_none() {
-            problem("FFMPEG_MISSING", "ffmpeg was not found".into(), "brew install ffmpeg, or set LUMOS_FFMPEG");
+            problem("FFMPEG_MISSING", "ffmpeg was not found".into(), "reinstall Lumos (it includes ffmpeg), or brew install ffmpeg, or set LUMOS_FFMPEG");
         }
         if !writable {
             problem("SAVE_FOLDER", format!("can't write to {}", folder.display()), "lumos settings set storage.saveFolder <folder>");

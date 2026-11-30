@@ -8,8 +8,8 @@ It also includes or builds on work by others:
 |---|---|---|
 | [Regen Icons](MIT-Regen-Icons.txt) | Header icons in the menu-bar popover (`crates/lumos-app/ui/menu.js`) | MIT |
 | Rust crates | Compiled into the app, CLI and engine | Mostly MIT and Apache-2.0; full list in [rust-crates.md](rust-crates.md) |
+| [FFmpeg](ffmpeg/README.md) 9.1 (`ffmpeg`, `ffprobe`) | Bundled in Lumos.app to save and export recordings | LGPL-2.1-or-later; [source and build details](ffmpeg/README.md) |
 
 Not included in Lumos, so not covered here:
 
-- **ffmpeg**, which you install yourself (`brew install ffmpeg`). Its license depends on how it was built (LGPL or GPL); see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
 - **Whisper models** for transcripts, which you download yourself. Each model carries its own license.
