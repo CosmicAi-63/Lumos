@@ -26,6 +26,11 @@
   let perms = null;
   let err = null;
   let starting = false;
+  // Update from GitHub: what check_update last said, and whether an install is under way.
+  // Kept apart from `err`, which every popover open clears.
+  let upd = null;
+  let updating = false;
+  let updErr = null;
 
   const svg = (body, size = 18) => `<svg viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   const I = {
@@ -39,6 +44,8 @@
     library: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3H9.5A1 1 0 0 1 10.5 4V9.5A1 1 0 0 1 9.5 10.5H4A1 1 0 0 1 3 9.5V4A1 1 0 0 1 4 3ZM14.5 3H20A1 1 0 0 1 21 4V9.5A1 1 0 0 1 20 10.5H14.5A1 1 0 0 1 13.5 9.5V4A1 1 0 0 1 14.5 3ZM4 13.5H9.5A1 1 0 0 1 10.5 14.5V20A1 1 0 0 1 9.5 21H4A1 1 0 0 1 3 20V14.5A1 1 0 0 1 4 13.5ZM14.5 13.5H20A1 1 0 0 1 21 14.5V20A1 1 0 0 1 20 21H14.5A1 1 0 0 1 13.5 20V14.5A1 1 0 0 1 14.5 13.5Z"/></svg>',
     notes: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.38 3L6.5 3A1.5 1.5 0 0 0 5 4.5L5 19.5A1.5 1.5 0 0 0 6.5 21L17.5 21A1.5 1.5 0 0 0 19 19.5L19 9.62A1.5 1.5 0 0 0 18.56 8.56L13.44 3.44A1.5 1.5 0 0 0 12.38 3ZM13 4L13 8A1 1 0 0 0 14 9L18 9M9 13L15 13M9 17L15 17"/></svg>',
     gear: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.7 9.7L20.66 9.86A1 1 0 0 1 21.5 10.85L21.5 13.15A1 1 0 0 1 20.66 14.14L19.7 14.3A.9 .9 0 0 0 19.04 15.59L19.68 16.86A1 1 0 0 1 19.49 18.01L18.01 19.49A1 1 0 0 1 16.86 19.68L15.59 19.04A.9 .9 0 0 0 14.3 19.7L14.14 20.66A1 1 0 0 1 13.15 21.5L10.85 21.5A1 1 0 0 1 9.86 20.66L9.7 19.7A.9 .9 0 0 0 8.41 19.04L7.14 19.68A1 1 0 0 1 5.99 19.49L4.51 18.01A1 1 0 0 1 4.32 16.86L4.96 15.59A.9 .9 0 0 0 4.3 14.3L3.34 14.14A1 1 0 0 1 2.5 13.15L2.5 10.85A1 1 0 0 1 3.34 9.86L4.3 9.7A.9 .9 0 0 0 4.96 8.41L4.32 7.14A1 1 0 0 1 4.51 5.99L5.99 4.51A1 1 0 0 1 7.14 4.32L8.41 4.96A.9 .9 0 0 0 9.7 4.3L9.86 3.34A1 1 0 0 1 10.85 2.5L13.15 2.5A1 1 0 0 1 14.14 3.34L14.3 4.3A.9 .9 0 0 0 15.59 4.96L16.86 4.32A1 1 0 0 1 18.01 4.51L19.49 5.99A1 1 0 0 1 19.68 7.14L19.04 8.41A.9 .9 0 0 0 19.7 9.7ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z"/></svg>',
+    // Regen Icons (MIT) alert-triangle.
+    warn: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18A2 2 0 0 0 3.53 21H20.47A2 2 0 0 0 22.18 18L13.71 3.86A2 2 0 0 0 10.29 3.86ZM12 9V13M12 17H12.01"/></svg>',
     power: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.66 7.34A8 8 0 1 1 6.34 7.34M12 2L12 11"/></svg>',
     vol: svg('<path d="M3 7.5h3l4-3.5v12l-4-3.5H3z"/><path d="M13.5 7.2a4 4 0 010 5.6"/>', 16),
     // Symmetric about the viewBox centre so the scaleY flip lands exactly on the "^".
@@ -164,6 +171,7 @@
   function render() {
     const active = rec.state !== 'idle' && rec.state !== 'failed';
     let html = `<div class="head"><span class="logo" aria-hidden="true"><i></i></span><b>Lumos</b><span class="spacer"></span>
+      <button class="icon-btn report" data-act="report" aria-label="Report a problem" title="Report a problem on GitHub">${I.warn}</button>
       <button class="icon-btn notes-btn" data-act="notes" aria-label="Show speaker notes" title="Speaker notes (never recorded)">${I.notes}</button>
       <button class="icon-btn lib" data-act="library" aria-label="Library" title="Library">${I.library}</button>
       <button class="icon-btn gear" data-act="settings" aria-label="Settings" title="Settings">${I.gear}</button>
@@ -175,6 +183,7 @@
       if (rec.state === 'paused') html += `<button class="btn" data-act="resume">Resume</button>`;
       html += `<button class="btn stop" data-act="stop">Stop and save</button></div>`;
     } else {
+      html += updateBanner();
       if (perms && perms.screen !== 'granted') {
         html += `<div class="note">Lumos needs Screen Recording access. <button class="link" data-act="allow-screen">Allow it</button></div>`;
       }
@@ -195,6 +204,29 @@
     }
     card.innerHTML = html;
     if (!active) { update(); setOpen(open, true); }
+  }
+
+  function updateBanner() {
+    if (updating) return `<div class="update" role="status"><span class="upd-text">Installing Lumos ${esc(upd.latest)}… it will reopen by itself.</span></div>`;
+    let html = '';
+    if (upd && upd.failed) html += `<div class="note err" role="alert">The last update didn't install. ${esc(upd.failed)}</div>`;
+    if (upd && upd.available) {
+      html += `<div class="update"><span class="upd-text"><b>Update available</b><span class="upd-sub">Lumos ${esc(upd.latest)} · you have ${esc(upd.current)}</span></span>
+        ${upd.canInstall ? '<button class="upd-btn" data-act="update">Update</button>' : '<button class="upd-btn" data-act="releases">Download</button>'}</div>`;
+      if (!upd.canInstall && upd.reason) html += `<div class="hint pad">${esc(upd.reason)}</div>`;
+      if (updErr) html += `<div class="note err" role="alert">${esc(updErr)}</div>`;
+    }
+    return html;
+  }
+
+  // Never blocks the popover: the answer arrives later and re-renders only if something changed.
+  async function checkUpdate(force) {
+    try {
+      const next = await lumos.invoke('check_update', { force });
+      const changed = JSON.stringify(next) !== JSON.stringify(upd);
+      upd = next;
+      if (changed && !updating) render();
+    } catch (_) { /* offline: no banner */ }
   }
 
   // ---- in-place updates (these are what animate) -----------------------------
@@ -382,6 +414,12 @@
     async library() { await lumos.invoke('hide_window', { label: 'menu' }); await lumos.invoke('show_window', { label: 'main' }); lumos.emit('show-tab', 'library'); },
     async settings() { await lumos.invoke('hide_window', { label: 'menu' }); await lumos.invoke('show_window', { label: 'main' }); lumos.emit('show-tab', 'settings'); },
     quit: () => lumos.invoke('quit'),
+    async update() {
+      updErr = null; updating = true; render();
+      try { await lumos.invoke('install_update'); } catch (e) { updating = false; updErr = lumos.errText(e); render(); }
+    },
+    releases: () => lumos.invoke('open_link', { kind: 'releases' }),
+    async report() { await lumos.invoke('hide_window', { label: 'menu' }); await lumos.invoke('open_link', { kind: 'issue' }); },
   };
 
   card.addEventListener('click', async (ev) => {
@@ -420,7 +458,7 @@
     void card.offsetWidth;
     card.classList.add('enter');
   }
-  window.addEventListener('focus', () => { open = null; err = null; enter(); refresh().then(saveStart); });
+  window.addEventListener('focus', () => { open = null; err = null; enter(); refresh().then(saveStart); checkUpdate(false); });
   // The camera bubble is not tied to the popover: opening or closing it never touches the bubble.
 
   // The toolbar's mic button flips the same switch.
@@ -435,4 +473,6 @@
   render();
   enter();
   refresh().then(saveStart);
+  // The popover's page loads when Lumos starts, so this is the check on launch.
+  checkUpdate(true);
 })();

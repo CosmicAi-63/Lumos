@@ -4,24 +4,44 @@ An open-source, local-first screen and camera recorder in the spirit of Loom.
 
 Pick a screen, window or area, and record it with your mic, system audio and a camera bubble. When you stop, an MP4 lands in your folder. No account, no cloud, no telemetry.
 
-**[⬇ Download for Mac (Apple Silicon)](https://github.com/CosmicAi-63/Lumos/releases/latest/download/Lumos-macos-arm64.dmg)** · [All releases](https://github.com/CosmicAi-63/Lumos/releases)
+## Install
+
+**[⬇ Download for Mac (Apple Silicon)](https://github.com/CosmicAi-63/Lumos/releases/latest/download/Lumos-macos-arm64.dmg)**, or install from the terminal:
+
+```bash
+npx lumos-recorder
+```
+
+macOS 14 or later on an M-series Mac. Everything Lumos needs, including ffmpeg, is inside the app. [All releases](https://github.com/CosmicAi-63/Lumos/releases)
+
+<img src="docs/images/lumos-hero.png" alt="Lumos on a Mac desktop: the menu-bar popover for picking what to record, the recording toolbar, and the camera bubble" width="880">
 
 ## Quick start
 
 Lumos runs on macOS 14 (Sonoma) or later on Apple Silicon (M1 and newer). Windows, Linux and Intel Macs are not supported yet.
 
-1. **Install ffmpeg.** Lumos uses it to put the final video together. With [Homebrew](https://brew.sh):
-   ```bash
-   brew install ffmpeg
-   ```
-2. **Download** [Lumos-macos-arm64.dmg](https://github.com/CosmicAi-63/Lumos/releases/latest/download/Lumos-macos-arm64.dmg), open it and drag **Lumos** into **Applications**.
-3. **Open it the first time.** The app isn't notarized by Apple yet, so macOS blocks the first launch. Double-click Lumos and close the warning, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Or run this once in Terminal:
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Lumos.app
-   ```
-4. **Find it in the menu bar.** Lumos has no Dock icon. Click its icon at the top right of the screen.
-5. **Allow access.** On your first recording, macOS asks for Screen Recording, Camera and Microphone access. After you turn on Screen Recording, quit and reopen Lumos.
-6. **Record.** Pick a screen, window or area, then use the floating toolbar to start, pause, resume, restart, cancel or stop. Recordings go to `~/Movies/Lumos`. You can change the folder in Settings.
+1. **Install Lumos**, either way. Everything it needs is inside the app, including ffmpeg, so there's nothing else to install.
+   - **With npm** (Node 18 or later). This downloads the latest Lumos, puts it in Applications and opens it, with no Gatekeeper step:
+     ```bash
+     npx lumos-recorder
+     ```
+   - **Or download the DMG.** Open [Lumos-macos-arm64.dmg](https://github.com/CosmicAi-63/Lumos/releases/latest/download/Lumos-macos-arm64.dmg) and drag **Lumos** into **Applications**. The app isn't notarized by Apple yet, so macOS blocks the first launch: double-click Lumos and close the warning, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Or run this once in Terminal:
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/Lumos.app
+     ```
+2. **Find it in the menu bar.** Lumos has no Dock icon. Click its icon at the top right of the screen.
+3. **Allow access.** On your first recording, macOS asks for Screen Recording, Camera and Microphone access. After you turn on Screen Recording, quit and reopen Lumos.
+4. **Record.** Pick a screen, window or area, then use the floating toolbar to start, pause, resume, restart, cancel or stop. Recordings go to `~/Movies/Lumos`. You can change the folder in Settings.
+
+### Updating
+
+When a new version is out, the menu-bar popover shows **Update available**. Click **Update**: Lumos downloads it, replaces itself and reopens. Running `npx lumos-recorder` again also updates it. Version 0.1.0 has no updater, so if you have it, download the new version once by hand.
+
+To check for updates, Lumos asks GitHub for the latest release when it starts and at most every half hour while you use it. That request carries nothing about you or your recordings.
+
+### Something wrong?
+
+Click the ⚠ button at the top of the popover to open a new [GitHub issue](https://github.com/CosmicAi-63/Lumos/issues/new).
 
 ## One set of tools, three ways in
 
@@ -59,7 +79,7 @@ See the [roadmap](docs/08-roadmap.md).
 
 ## Build from source
 
-You need Rust (stable), the Xcode Command Line Tools (`xcode-select --install`) for the Swift capture helper, and ffmpeg and ffprobe on your PATH.
+You need Rust (stable), the Xcode Command Line Tools (`xcode-select --install`) for the Swift capture helper. `scripts/build-ffmpeg.sh` builds the bundled ffmpeg (about 5 minutes, once); until then a dev build uses ffmpeg from your PATH (`brew install ffmpeg`).
 
 ```bash
 git clone https://github.com/CosmicAi-63/Lumos.git
@@ -97,11 +117,13 @@ Environment overrides: `LUMOS_HOME`, `LUMOS_SOCKET`, `LUMOS_BACKEND` (`fake` or 
 
 ### Publishing a release
 
-Push a version tag. The [release workflow](.github/workflows/release.yml) builds the DMG on GitHub Actions and attaches it to a GitHub release, which is what the download link above points to.
+Bump `version` in `[workspace.package]` in `Cargo.toml`, merge, then push a matching tag. The [release workflow](.github/workflows/release.yml) builds the DMG and zip on GitHub Actions and attaches them to a GitHub release. The download link, the in-app updater and `npx lumos-recorder` all fetch the latest release, so nothing else needs publishing. The workflow fails if the tag and the version differ.
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
+
+The npm installer lives in [`npm/`](npm). It always fetches the latest release, so it only needs republishing when `install.js` changes.
 
 ## Design docs
 
@@ -116,6 +138,10 @@ git tag v0.1.0 && git push origin v0.1.0
 | 7 | [Import and export](docs/07-import-export.md) | Importer interface, format matrix, export presets, non-destructive edits |
 | 8 | [Roadmap](docs/08-roadmap.md) | Milestones with exit criteria, open decisions, risks |
 
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a problem privately and what Lumos does on your Mac.
+
 ## License
 
-[Apache-2.0](LICENSE)
+Apache-2.0. See [LICENSE](LICENSE), and [LICENSES/](LICENSES) for the third-party code Lumos includes.

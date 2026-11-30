@@ -1,7 +1,8 @@
 name: Release
 
 # Push a tag like v0.1.0 to build the macOS app and attach it to a GitHub release.
-# The README links to releases/latest/download/Lumos-macos-arm64.dmg, so keep the asset name stable.
+# The README links to releases/latest/download/Lumos-macos-arm64.dmg, and the app and npm installer fetch
+# Lumos-macos-arm64.zip, so keep both asset names stable.
 on:
   push:
     tags: ["v*"]
@@ -17,6 +18,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # The app compares its own version with the latest tag, so they must match or every user sees an update forever.
+      - name: Check tag matches version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "${GITHUB_REF_NAME#v}" = "$VERSION" ] || { echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $VERSION" >&2; exit 1; }
+      # ffmpeg takes several minutes to compile, so it's cached until scripts/build-ffmpeg.sh changes.
+      - uses: actions/cache@v4
+        with:
+          path: target/ffmpeg-*
+          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
       - name: Build DMG
         run: scripts/make-dmg.sh
       - name: Check bundle
@@ -24,18 +36,30 @@ jobs:
           hdiutil attach dist/Lumos-macos-arm64.dmg -mountpoint /tmp/lumos-dmg -nobrowse
           test -x /tmp/lumos-dmg/Lumos.app/Contents/MacOS/Lumos
           test -x /tmp/lumos-dmg/Lumos.app/Contents/MacOS/lumos-capture-helper
+          test -x /tmp/lumos-dmg/Lumos.app/Contents/MacOS/ffmpeg
+          test -x /tmp/lumos-dmg/Lumos.app/Contents/MacOS/ffprobe
+          test -f /tmp/lumos-dmg/Lumos.app/Contents/Resources/Licenses/ffmpeg/COPYING.LGPLv2.1
+          # The bundled ffmpeg must stay LGPL: no GPL or nonfree parts.
+          if /tmp/lumos-dmg/Lumos.app/Contents/MacOS/ffmpeg -hide_banner -buildconf | grep -E 'enable-(gpl|nonfree|version3)'; then echo 'bundled ffmpeg is not LGPL-only' >&2; exit 1; fi
+          /tmp/lumos-dmg/Lumos.app/Contents/MacOS/ffmpeg -hide_banner -encoders | grep -q h264_videotoolbox
           codesign --verify --deep /tmp/lumos-dmg/Lumos.app
           hdiutil detach /tmp/lumos-dmg
+          mkdir -p /tmp/lumos-zip && ditto -x -k dist/Lumos-macos-arm64.zip /tmp/lumos-zip
+          codesign --verify --deep --strict /tmp/lumos-zip/Lumos.app
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: Lumos-macos-arm64
-          path: dist/Lumos-macos-arm64.dmg
+          path: |
+            dist/Lumos-macos-arm64.dmg
+            dist/Lumos-macos-arm64.zip
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/Lumos-macos-arm64.dmg \
+          # The ffmpeg source goes with every release: the LGPL asks for the source of the ffmpeg we ship.
+          FFMPEG_SRC=$(ls target/ffmpeg-*/ffmpeg-*.tar.xz | head -1)
+          gh release create "$GITHUB_REF_NAME" dist/Lumos-macos-arm64.dmg dist/Lumos-macos-arm64.zip "$FFMPEG_SRC" \
             --title "Lumos $GITHUB_REF_NAME" --generate-notes \
-            || gh release upload "$GITHUB_REF_NAME" dist/Lumos-macos-arm64.dmg --clobber
+            || gh release upload "$GITHUB_REF_NAME" dist/Lumos-macos-arm64.dmg dist/Lumos-macos-arm64.zip "$FFMPEG_SRC" --clobber

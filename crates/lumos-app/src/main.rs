@@ -5,6 +5,8 @@
 //! The web UI never touches devices or files itself: every action is one engine
 //! tool, reached through the `call` command. See docs/06-ui-ux.md.
 
+mod update;
+
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -153,14 +155,6 @@ fn hide_window(app: AppHandle, label: String) -> Result<(), String> {
 /// The mouse pointer and the face bubble's window, in points. The bubble polls this to know when it is
 /// hovered (a floating panel that is not the active window gets no reliable mouse-move events) and
 /// whether the user is dragging the window around.
-#[tauri::command]
-fn debug_log(line: String) {
-    use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/lumos-bubble.log") {
-        let _ = writeln!(f, "{line}");
-    }
-}
-
 #[tauri::command]
 fn pointer_state(app: AppHandle) -> Result<Value, String> {
     let w = app.get_webview_window("bubble").ok_or("no bubble")?;
@@ -445,15 +439,6 @@ async fn pick_files() -> Result<Vec<String>, String> {
     Ok(osascript(&script).await?.map(|s| s.lines().map(str::to_owned).filter(|l| !l.is_empty()).collect()).unwrap_or_default())
 }
 
-/// Open a file with its default app (the video player).
-#[tauri::command]
-fn open_path(path: String) -> Result<(), String> {
-    if !std::path::Path::new(&path).exists() {
-        return Err(format!("{path} does not exist"));
-    }
-    Command::new("open").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
-}
-
 /// Open one pane of System Settings > Privacy & Security and show Lumos.app in Finder, so the
 /// user can drag it into the list (dropping it there turns the permission on). Changes nothing itself.
 #[tauri::command]
@@ -475,6 +460,37 @@ fn open_privacy_pane(kind: String) -> Result<(), String> {
         Command::new("open").arg("-R").arg(app).spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Is a newer Lumos on GitHub? `force` skips the half-hour cache (used when the app starts).
+#[tauri::command]
+async fn check_update(state: State<'_, Arc<App>>, force: Option<bool>) -> Result<Value, String> {
+    Ok(update::check(&state.paths.home, force.unwrap_or(false)).await)
+}
+
+/// Download the update, start the swap, and quit; the swap script reopens Lumos.
+#[tauri::command]
+async fn install_update(app: AppHandle, state: State<'_, Arc<App>>) -> Result<(), String> {
+    let status = state.engine.call_as(&state.me, "recording.status", Value::Null).await.unwrap_or(Value::Null);
+    if !matches!(status["state"].as_str(), None | Some("idle") | Some("failed")) {
+        return Err("Stop the recording before updating.".into());
+    }
+    update::install(&state.paths.home).await?;
+    state.quitting.store(true, Ordering::SeqCst);
+    state.shutdown().await;
+    app.exit(0);
+    Ok(())
+}
+
+/// Open one of Lumos's GitHub pages in the browser. Only fixed pages, never a URL from the page.
+#[tauri::command]
+fn open_link(kind: String) -> Result<(), String> {
+    let path = match kind.as_str() {
+        "issue" => "issues/new",
+        "releases" => "releases/latest",
+        other => return Err(format!("unknown link '{other}'")),
+    };
+    Command::new("open").arg(format!("https://github.com/{}/{path}", update::REPO)).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -530,7 +546,7 @@ fn main() {
     let builder = builder.plugin(tauri_nspanel::init());
     let built = builder
         .manage(app_state.clone())
-        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, debug_log, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_path, open_privacy_pane, quit])
+        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_privacy_pane, check_update, install_update, open_link, quit])
         .setup(move |app| {
             // Lumos lives in the menu bar: no Dock icon, no Dock bounce.
             app.set_activation_policy(ActivationPolicy::Accessory);
