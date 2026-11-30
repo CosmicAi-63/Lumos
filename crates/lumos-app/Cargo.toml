@@ -25,3 +25,6 @@ path = "src/main.rs"
 # Panels (NSPanel) are the only windows macOS lets float over another app's full-screen Space.
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "2.1"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
