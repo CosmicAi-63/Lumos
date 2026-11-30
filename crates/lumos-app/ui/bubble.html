@@ -28,6 +28,7 @@
     const SIZE_PX = { xs: 100, s: 140, m: 200, l: 280, xl: 380 };
     const FLIP = ic('<path d="M8 2v12"/><path d="M5.5 5L2 8l3.5 3z"/><path d="M10.5 5L14 8l-3.5 3z"/>');
     const btn = (attr, label, svg) => `<button ${attr} title="${label}" aria-label="${label}">${svg}</button>`;
+    const PADP = 30;         // room around the panel for its soft drop shadow
     const PAD = 10;          // matches the body padding; room for the squish animation
     const BAR_GAP = 8;       // between the shape and the panel
 
@@ -105,7 +106,7 @@
       sending = true;
       while (pending && !moving) {
         const p = pending; pending = null;
-        await lumos.invoke('set_window_frame', { label: 'bubble', x: p[0], y: p[1], w: p[2], h: p[3] }).catch(() => null);
+        await lumos.invoke('set_window_frame', { label: 'bubble', x: p[0], y: p[1], w: p[2], h: p[3], glass: p[4] }).catch(() => null);
         lastSent = p;
       }
       sending = false;
@@ -118,8 +119,8 @@
         const l = C.x - size.w / 2, t = C.y - size.h / 2;
         let r = { minX: l - PAD, minY: t - PAD, maxX: l + size.w + PAD, maxY: t + size.h + PAD };
         if (panelIn && panel) {
-          r = { minX: Math.min(r.minX, panel.x - PAD), minY: Math.min(r.minY, panel.y - PAD),
-                maxX: Math.max(r.maxX, panel.x + barW + PAD), maxY: Math.max(r.maxY, panel.y + barH + PAD) };
+          r = { minX: Math.min(r.minX, panel.x - PADP), minY: Math.min(r.minY, panel.y - PADP),
+                maxX: Math.max(r.maxX, panel.x + barW + PADP), maxY: Math.max(r.maxY, panel.y + barH + PADP) };
         }
         return r;
       };
@@ -145,7 +146,9 @@
       const wx = Math.floor(r.minX), wy = Math.floor(r.minY);
       const ww = Math.ceil(r.maxX) - wx, wh = Math.ceil(r.maxY) - wy;
       placeContent(wx, wy);
-      pending = [wx, wy, ww, wh];
+      // The native blur behind the panel is placed in the same step as the window, so they never part.
+      const glass = [panel ? panel.x - wx : 0, panel ? panel.y - wy : 0, barW, barH, 16, panelIn && shown && !recording && panel ? 1 : 0];
+      pending = [wx, wy, ww, wh, glass];
       if (!sending && !moving) flushWindow();
       return nudging;
     }

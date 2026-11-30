@@ -377,7 +377,9 @@
   // Keep the transparent window as small as the pill so it never blocks clicks beneath it.
   new ResizeObserver(() => {
     const r = pill.getBoundingClientRect();
-    lumos.invoke('set_window_size', { label: 'toolbar', width: Math.ceil(r.width) + 16, height: Math.ceil(r.height) + 16 }).catch(() => {});
+    lumos.invoke('set_window_size', { label: 'toolbar', width: Math.ceil(r.width) + 56, height: Math.ceil(r.height) + 56 })
+      .then(() => lumos.invoke('set_glass', { label: 'toolbar', glass: [r.left, r.top, r.width, r.height, 22, 1] }))
+      .catch(() => {});
   }).observe(pill);
 
   // The popover's camera toggle lives in another window; follow it.

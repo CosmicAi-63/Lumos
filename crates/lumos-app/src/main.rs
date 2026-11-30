@@ -174,6 +174,72 @@ fn pointer_state(app: AppHandle) -> Result<Value, String> {
     }))
 }
 
+/// Frosted glass behind a rounded rectangle of a window: a native blur view (what macOS uses for its own
+/// translucent panels) under the transparent web content, which can't blur the desktop on its own.
+/// `g` is [x, y, w, h, corner radius, opacity], with x/y from the window's top-left, in points.
+#[cfg(target_os = "macos")]
+fn apply_glass(win: &tauri::WebviewWindow, g: [f64; 6]) {
+    let w2 = win.clone();
+    let _ = win.run_on_main_thread(move || glass_on_main(&w2, g));
+}
+
+#[cfg(target_os = "macos")]
+fn glass_on_main(win: &tauri::WebviewWindow, g: [f64; 6]) {
+    use objc2::{msg_send, rc::Retained, runtime::AnyObject, MainThreadMarker};
+    use objc2_app_kit::{NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowOrderingMode};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Ok(ptr) = win.ns_window() else { return };
+    // SAFETY: `ptr` is this window's live NSWindow, and we are on the main thread.
+    let window: &NSWindow = unsafe { &*(ptr as *const NSWindow) };
+    let Some(content) = window.contentView() else { return };
+    let [x, y, w, h, r, a] = g;
+    let existing = content.subviews().iter().find_map(|v| v.downcast::<NSVisualEffectView>().ok());
+    let view = match existing {
+        Some(v) => v,
+        None => {
+            let v = NSVisualEffectView::new(mtm);
+            v.setMaterial(NSVisualEffectMaterial::HUDWindow);
+            v.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+            v.setState(NSVisualEffectState::Active);
+            v.setWantsLayer(true);
+            v.setAlphaValue(0.0);
+            content.addSubview_positioned_relativeTo(&v, NSWindowOrderingMode::Below, None);
+            v
+        }
+    };
+    let top = if content.isFlipped() { y } else { content.bounds().size.height - y - h };
+    view.setFrame(NSRect::new(NSPoint::new(x, top), NSSize::new(w, h)));
+    // SAFETY: `layer` is the view's CALayer (or nil); both selectors take one scalar and return nothing.
+    unsafe {
+        let layer: *mut AnyObject = msg_send![&*view, layer];
+        if !layer.is_null() {
+            let _: () = msg_send![layer, setCornerRadius: r];
+            let _: () = msg_send![layer, setMasksToBounds: true];
+        }
+        if (view.alphaValue() - a).abs() > 0.01 {
+            let anim: Retained<NSView> = msg_send![&*view, animator];
+            let _: () = msg_send![&*anim, setAlphaValue: a];
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn apply_glass(_win: &tauri::WebviewWindow, _g: [f64; 6]) {}
+
+fn glass_arg(g: &Option<Vec<f64>>) -> Option<[f64; 6]> {
+    g.as_ref().and_then(|v| <[f64; 6]>::try_from(v.as_slice()).ok())
+}
+
+#[tauri::command]
+fn set_glass(app: AppHandle, label: String, glass: Vec<f64>) -> Result<(), String> {
+    let win = app.get_webview_window(&label).ok_or_else(|| format!("no window '{label}'"))?;
+    if let Some(g) = glass_arg(&Some(glass)) {
+        apply_glass(&win, g);
+    }
+    Ok(())
+}
+
 /// A window's position and size in points, plus the usable area (no menu bar or Dock) of its display.
 #[tauri::command]
 fn get_window_frame(app: AppHandle, label: String) -> Result<Value, String> {
@@ -191,10 +257,13 @@ fn get_window_frame(app: AppHandle, label: String) -> Result<Value, String> {
 /// Move and resize a window in one step, in points, and report the frame it actually ended up with
 /// (macOS can nudge a window that hangs off the screen). The face bubble animates through this every frame.
 #[tauri::command]
-fn set_window_frame(app: AppHandle, label: String, x: f64, y: f64, w: f64, h: f64) -> Result<Value, String> {
+fn set_window_frame(app: AppHandle, label: String, x: f64, y: f64, w: f64, h: f64, glass: Option<Vec<f64>>) -> Result<Value, String> {
     let win = app.get_webview_window(&label).ok_or_else(|| format!("no window '{label}'"))?;
     win.set_size(LogicalSize::new(w.clamp(40.0, 4000.0), h.clamp(40.0, 4000.0))).map_err(|e| e.to_string())?;
     win.set_position(LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    if let Some(g) = glass_arg(&glass) {
+        apply_glass(&win, g);
+    }
     let f = win.scale_factor().map_err(|e| e.to_string())?;
     let p = win.outer_position().map_err(|e| e.to_string())?;
     let s = win.outer_size().map_err(|e| e.to_string())?;
@@ -217,7 +286,7 @@ fn set_window_size(app: AppHandle, label: String, width: f64, height: f64) -> Re
         if let Ok(Some(m)) = w.primary_monitor() {
             let f = m.scale_factor();
             let h = m.size().height as f64 / f;
-            let _ = w.set_position(LogicalPosition::new(16.0, ((h - 340.0) / 2.0).max(40.0)));
+            let _ = w.set_position(LogicalPosition::new(-12.0, ((h - 340.0) / 2.0).max(40.0) - 20.0));
         }
     }
     Ok(())
@@ -461,7 +530,7 @@ fn main() {
     let builder = builder.plugin(tauri_nspanel::init());
     let built = builder
         .manage(app_state.clone())
-        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, debug_log, get_window_frame, set_window_frame, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_path, open_privacy_pane, quit])
+        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, debug_log, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_path, open_privacy_pane, quit])
         .setup(move |app| {
             // Lumos lives in the menu bar: no Dock icon, no Dock bounce.
             app.set_activation_policy(ActivationPolicy::Accessory);
