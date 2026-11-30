@@ -34,7 +34,19 @@
     notes: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.38 3L6.5 3A1.5 1.5 0 0 0 5 4.5L5 19.5A1.5 1.5 0 0 0 6.5 21L17.5 21A1.5 1.5 0 0 0 19 19.5L19 9.62A1.5 1.5 0 0 0 18.56 8.56L13.44 3.44A1.5 1.5 0 0 0 12.38 3ZM13 4L13 8A1 1 0 0 0 14 9L18 9M9 13L15 13M9 17L15 17"/></svg>',
     library: svg('<rect x="3" y="3" width="6" height="6" rx="1.3"/><rect x="11" y="3" width="6" height="6" rx="1.3"/><rect x="3" y="11" width="6" height="6" rx="1.3"/><rect x="11" y="11" width="6" height="6" rx="1.3"/>'),
   };
-  const camOn = () => { try { return JSON.parse(localStorage.getItem('camOn') ?? 'true'); } catch (_) { return true; } };
+  const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(k) ?? JSON.stringify(d)); } catch (_) { return d; } };
+  // The camera is on unless it was turned off in the popover.
+  const camOn = () => pref('camOn', true) !== false;
+  // The popover's current choices (it keeps 'lastStart' up to date). Camera and mic are read fresh,
+  // and system audio is left to Settings, so a recording started here matches the popover exactly.
+  const startParams = () => {
+    const params = pref('lastStart', {}) || {};
+    delete params.systemAudio;
+    params.camera = { enabled: camOn(), deviceId: camOn() ? pref('camId', null) : null };
+    const micOn = pref('micOn', true) !== false;
+    params.mic = { enabled: micOn, deviceId: micOn ? pref('micId', null) : null };
+    return params;
+  };
 
   function flash(text, err, ms = 6000) {
     note = { text, err };
@@ -55,7 +67,21 @@
     lumos.invoke(on ? 'show_window' : 'hide_window', { label }).catch(() => { shown[label] = null; });
   }
 
+  // A press on the toolbar takes focus from the popover, which closes it and re-renders this pill
+  // before the button is released. Rebuilding the buttons mid-press swallowed that first click, so
+  // while a button is held, hold off on rebuilding until it is released.
+  let pressing = false;
+  let renderPending = false;
+  let lastHtml = null;
+  pill.addEventListener('pointerdown', () => { pressing = true; });
+  addEventListener('pointerup', () => {
+    pressing = false;
+    if (renderPending) { renderPending = false; setTimeout(render, 0); }
+  });
+  addEventListener('blur', () => { pressing = false; if (renderPending) { renderPending = false; render(); } });
+
   function render() {
+    if (pressing) { renderPending = true; return; }
     const s = st.state;
     const saving = (st.pendingFinalize || []).length > 0;
     const idle = s === 'idle' || s === 'failed';
@@ -96,7 +122,8 @@
     } else {
       html += `<span class="spin" aria-hidden="true"></span><span class="status" data-tauri-drag-region>${s === 'discarding' ? 'Discarding…' : 'Working…'}</span>`;
     }
-    pill.innerHTML = html;
+    // Only touch the buttons when something visible changed.
+    if (html !== lastHtml) { pill.innerHTML = html; lastHtml = html; }
     if (s === 'countdown') tickCountdown();
 
     // The toolbar and face bubble exist only while they have something to show.
@@ -142,19 +169,13 @@
       confirming = null;
       await lumos.call('recording.cancel', { confirm: true });
       // Start again with the same source, camera and mic the menu last used.
-      if (what === 'restart') {
-        let params = {};
-        try { params = JSON.parse(localStorage.getItem('lastStart') || '{}'); } catch (_) { /* use defaults */ }
-        await lumos.call('recording.start', params);
-      }
+      if (what === 'restart') await lumos.call('recording.start', startParams());
     },
     dismiss() { saved = null; note = null; render(); },
     // Same source, camera and mic the popover last used; with none yet, the Settings defaults.
     async record() {
-      let params = {};
-      try { params = JSON.parse(localStorage.getItem('lastStart') || '{}'); } catch (_) { /* use defaults */ }
       await lumos.invoke('hide_window', { label: 'menu' });
-      await lumos.call('recording.start', params);
+      await lumos.call('recording.start', startParams());
     },
     notes: () => lumos.invoke(wins.notes ? 'hide_window' : 'show_window', { label: 'notes' }),
     unpin() { pinned = false; render(); },
@@ -209,8 +230,13 @@
   }
 
   lumos.on('draw-exit', () => setDraw(false));
+  // Turning the camera on or off in the popover shows or hides the bubble right away.
+  addEventListener('storage', (e) => { if (e.key === 'camOn') render(); });
   lumos.on('windows-changed', (w) => {
     if ((w.menu && !wins.menu) || (w.notes && !wins.notes)) pinned = true;
+    // Trust the real window state over our cache, so a bubble hidden from elsewhere comes back.
+    if (typeof w.bubble === 'boolean') shown.bubble = w.bubble;
+    if (typeof w.toolbar === 'boolean') shown.toolbar = w.toolbar;
     wins = w;
     render();
   });

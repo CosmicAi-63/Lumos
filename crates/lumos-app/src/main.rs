@@ -36,6 +36,8 @@ fn windows_changed(app: &AppHandle) {
     let payload = serde_json::json!({
         "menu": visible("menu"),
         "notes": visible("notes"),
+        "bubble": visible("bubble"),
+        "toolbar": visible("toolbar"),
         "mainFocused": MAIN_FOCUSED.load(Ordering::SeqCst) && visible("main"),
     });
     let _ = app.emit_to("toolbar", "windows-changed", payload);
