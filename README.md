@@ -132,6 +132,10 @@ The npm installer lives in [`npm/`](npm). It always fetches the latest release, 
 | 7 | [Import and export](docs/07-import-export.md) | Importer interface, format matrix, export presets, non-destructive edits |
 | 8 | [Roadmap](docs/08-roadmap.md) | Milestones with exit criteria, open decisions, risks |
 
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a problem privately and what Lumos does on your Mac.
+
 ## License
 
-[Apache-2.0](LICENSE)
+Apache-2.0. See [LICENSE](LICENSE), and [LICENSES/](LICENSES) for the third-party code Lumos includes.
