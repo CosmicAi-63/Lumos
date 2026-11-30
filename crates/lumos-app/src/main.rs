@@ -5,6 +5,8 @@
 //! The web UI never touches devices or files itself: every action is one engine
 //! tool, reached through the `call` command. See docs/06-ui-ux.md.
 
+mod update;
+
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -477,6 +479,37 @@ fn open_privacy_pane(kind: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Is a newer Lumos on GitHub? `force` skips the half-hour cache (used when the app starts).
+#[tauri::command]
+async fn check_update(state: State<'_, Arc<App>>, force: Option<bool>) -> Result<Value, String> {
+    Ok(update::check(&state.paths.home, force.unwrap_or(false)).await)
+}
+
+/// Download the update, start the swap, and quit; the swap script reopens Lumos.
+#[tauri::command]
+async fn install_update(app: AppHandle, state: State<'_, Arc<App>>) -> Result<(), String> {
+    let status = state.engine.call_as(&state.me, "recording.status", Value::Null).await.unwrap_or(Value::Null);
+    if !matches!(status["state"].as_str(), None | Some("idle") | Some("failed")) {
+        return Err("Stop the recording before updating.".into());
+    }
+    update::install(&state.paths.home).await?;
+    state.quitting.store(true, Ordering::SeqCst);
+    state.shutdown().await;
+    app.exit(0);
+    Ok(())
+}
+
+/// Open one of Lumos's GitHub pages in the browser. Only fixed pages, never a URL from the page.
+#[tauri::command]
+fn open_link(kind: String) -> Result<(), String> {
+    let path = match kind.as_str() {
+        "issue" => "issues/new",
+        "releases" => "releases/latest",
+        other => return Err(format!("unknown link '{other}'")),
+    };
+    Command::new("open").arg(format!("https://github.com/{}/{path}", update::REPO)).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn quit(app: AppHandle, state: State<'_, Arc<App>>) -> Result<(), String> {
     state.quitting.store(true, Ordering::SeqCst);
@@ -530,7 +563,7 @@ fn main() {
     let builder = builder.plugin(tauri_nspanel::init());
     let built = builder
         .manage(app_state.clone())
-        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, debug_log, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_path, open_privacy_pane, quit])
+        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, debug_log, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_path, open_privacy_pane, check_update, install_update, open_link, quit])
         .setup(move |app| {
             // Lumos lives in the menu bar: no Dock icon, no Dock bounce.
             app.set_activation_policy(ActivationPolicy::Accessory);

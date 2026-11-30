@@ -1,6 +1,7 @@
 [package]
 name = "lumos-app"
-version = "0.1.0"
+# The app version is the workspace version: the release tag, Info.plist and the update check all use it.
+version.workspace = true
 edition = "2024"
 build = "build.rs"
 description = "Lumos desktop app: recording toolbar, camera bubble and library, as a client of the engine."
