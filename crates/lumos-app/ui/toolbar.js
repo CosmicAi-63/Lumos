@@ -222,8 +222,9 @@
     // The toolbar and face bubble exist only while they have something to show.
     const busy = !idle || saving || !!saved || !!note;
     setVisible('toolbar', busy || (pinned && !wins.mainFocused));
-    // Idle, the bubble previews the camera while the toolbar is up, so its shape can be changed.
-    setVisible('bubble', camOn() && (!idle || (pinned && !wins.mainFocused)));
+    // The camera bubble stays up on every desktop until the camera is turned off or Lumos quits.
+    // It only steps aside while the library or settings window is open (never while recording).
+    setVisible('bubble', camOn() && (!idle || !wins.mainVisible));
     syncMicCheck(shown.toolbar && checking && mic.isConnected && nextMicOn());
     // Keep checking while a save runs, in case an event was missed.
     clearTimeout(timers.poll);
@@ -378,6 +379,9 @@
     const r = pill.getBoundingClientRect();
     lumos.invoke('set_window_size', { label: 'toolbar', width: Math.ceil(r.width) + 16, height: Math.ceil(r.height) + 16 }).catch(() => {});
   }).observe(pill);
+
+  // The popover's camera toggle lives in another window; follow it.
+  addEventListener('storage', (e) => { if (e.key === 'camOn' || e.key === null) render(); });
 
   render();
   refreshStatus();

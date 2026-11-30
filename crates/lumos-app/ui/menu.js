@@ -287,8 +287,8 @@
     render();
   }
 
-  // The camera bubble is shown and hidden only by the toolbar (toolbar.js), which follows 'camOn'
-  // in localStorage. Two windows driving it used to leave it hidden for recordings started there.
+  // The toolbar window owns the camera bubble (it stays up across desktops, see toolbar.js); a camera
+  // toggle here reaches it through the shared 'camOn' preference.
   const saveAudio = (patch) => lumos.call('settings.set', { patch });
 
   // Close the open list after a pick, letting the check mark land first.
@@ -418,6 +418,7 @@
     card.classList.add('enter');
   }
   window.addEventListener('focus', () => { open = null; err = null; enter(); refresh().then(saveStart); });
+  // The camera bubble is not tied to the popover: opening or closing it never touches the bubble.
 
   // The toolbar's mic button flips the same switch.
   window.addEventListener('storage', (e) => {

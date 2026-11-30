@@ -24,114 +24,347 @@
       ['square', 'Square', ic('<rect x="2.5" y="2.5" width="11" height="11" rx="1"/>')],
       ['rect', 'Rectangle', ic('<rect x="1.5" y="3.5" width="13" height="9" rx="1"/>')],
     ];
+    const SIZES = ['xs', 's', 'm', 'l', 'xl'];
+    const SIZE_PX = { xs: 100, s: 140, m: 200, l: 280, xl: 380 };
     const FLIP = ic('<path d="M8 2v12"/><path d="M5.5 5L2 8l3.5 3z"/><path d="M10.5 5L14 8l-3.5 3z"/>');
-    const CLOSE = ic('<path d="M4 4l8 8M12 4l-8 8"/>');
-    const OPEN = ic('<path d="M3 5.5h10M3 10.5h10"/><circle cx="6" cy="5.5" r="1.4" fill="currentColor"/><circle cx="10.5" cy="10.5" r="1.4" fill="currentColor"/>');
     const btn = (attr, label, svg) => `<button ${attr} title="${label}" aria-label="${label}">${svg}</button>`;
-    const gap = '<span class="gap" data-tauri-drag-region></span>';
     const PAD = 10;          // matches the body padding; room for the squish animation
-    const BAR_GAP = 8;       // between the shape and the bar
+    const BAR_GAP = 8;       // between the shape and the panel
+
+    // The panel is built once, so a drag on the slider survives re-layouts.
+    tools.innerHTML = `
+      <div class="bt-full">
+        <div class="bt-size" id="size" aria-label="Bubble size" role="slider" aria-valuemin="1" aria-valuemax="5">
+          <div class="bt-cone"><div class="bt-fill" id="fill"></div></div>
+          ${SIZES.map((_, i) => `<i class="bt-stop" data-i="${i}"></i>`).join('')}
+          <div class="bt-thumb" id="thumb"></div>
+        </div>
+        <div class="bt-row">
+          <span class="bt-pill">${SHAPES.map(([id, label, svg]) => btn(`data-shape="${id}"`, label, svg)).join('')}</span>
+          ${btn('data-flip', 'Flip camera', FLIP)}
+        </div>
+      </div>
+      `;
+    const sizeEl = document.getElementById('size');
+    const thumb = document.getElementById('thumb');
+    const fill = document.getElementById('fill');
+    const stops = [...sizeEl.querySelectorAll('.bt-stop')];
+    const THUMB = 22, TRACK = 200;
+    const stopX = (i) => THUMB / 2 + i * ((TRACK - THUMB) / (SIZES.length - 1));
+    const nearest = (x) => Math.max(0, Math.min(SIZES.length - 1, Math.round((x - THUMB / 2) / ((TRACK - THUMB) / (SIZES.length - 1)))));
 
     let cam = { shape: 'circle', mirror: true, size: 'm' };
-    let recording = false;   // the style bar is only for when nothing is being recorded
-    let collapsed = localStorage.getItem('bubbleToolsCollapsed') === '1';
+    let recording = false;   // the style panel is only for when nothing is being recorded
+    let dragging = false;    // the size slider is held
+    let settling = false;    // just released: the panel waits a beat before moving
+    let shown = false;       // the panel appears while the pointer is over the bubble
+    let panelIn = false;     // the panel is part of the window (it stays a moment after fading out)
+    let hideTimer = null, keepTimer = null, settleTimer = null;
+    const HIDE_DELAY = 200;  // the panel lingers this long after the pointer leaves, so it can be brought back
+    const SETTLE_MS = 150;
+    const SIZE_MS = 480, PANEL_MS = 380;
+
+    function placeThumb(x) {
+      thumb.style.transform = `translateX(${x - THUMB / 2}px)`;
+      fill.style.width = `${x}px`;
+      stops.forEach((st, i) => st.classList.toggle('past', stopX(i) <= x + 1));
+    }
+
+    // ---- geometry -------------------------------------------------------------------------------
+    // Everything is kept in screen points: C is the bubble's centre, which never moves while it
+    // resizes. The window is the bounding box of the bubble and (when shown) the panel, and is moved and
+    // resized every animation frame together with the content, so nothing jumps.
+    let C = null;                         // bubble centre on screen
+    let area = null;                      // usable screen area
+    let size = null, sFrom = null, sTo = null, sT0 = 0;       // bubble size: current, tween
+    let panel = null, pFrom = null, pTo = null, pT0 = 0;      // panel top-left on screen: current, tween
+    let raf = null;
+    let sending = false, pending = null, lastSent = null, verifyTimer = null;
+    let nudgeWanted = false;           // a resize is in flight: keep the result on screen (never for plain moves)
+    let moving = false, movedAt = 0;   // the user is dragging the window: don't fight them
+    let prevShape = null;
+    const easeBack = (t) => 1 + 2.35 * Math.pow(t - 1, 3) + 1.35 * Math.pow(t - 1, 2);   // springy overshoot
+    const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+
+    function targetSize() {
+      const px = SIZE_PX[cam.size] || SIZE_PX.m;
+      return { w: px, h: cam.shape === 'rect' ? Math.round(px * 0.75) : px };
+    }
+
+    async function syncCenter() {
+      try {
+        const f = await lumos.invoke('get_window_frame', { label: 'bubble' });
+        area = f.area;
+        const left = parseFloat(frame.style.left) || PAD, top = parseFloat(frame.style.top) || PAD;
+        const cur = size || targetSize();
+        C = { x: f.x + left + cur.w / 2, y: f.y + top + cur.h / 2 };
+      } catch (_) {}
+    }
+
+    async function flushWindow() {
+      sending = true;
+      while (pending && !moving) {
+        const p = pending; pending = null;
+        await lumos.invoke('set_window_frame', { label: 'bubble', x: p[0], y: p[1], w: p[2], h: p[3] }).catch(() => null);
+        lastSent = p;
+      }
+      sending = false;
+    }
+
+    function render() {
+      if (!C || !size) return;
+      const barW = panelIn ? tools.offsetWidth : 0, barH = panelIn ? tools.offsetHeight : 0;
+      const bounds = () => {
+        const l = C.x - size.w / 2, t = C.y - size.h / 2;
+        let r = { minX: l - PAD, minY: t - PAD, maxX: l + size.w + PAD, maxY: t + size.h + PAD };
+        if (panelIn && panel) {
+          r = { minX: Math.min(r.minX, panel.x - PAD), minY: Math.min(r.minY, panel.y - PAD),
+                maxX: Math.max(r.maxX, panel.x + barW + PAD), maxY: Math.max(r.maxY, panel.y + barH + PAD) };
+        }
+        return r;
+      };
+      let r = bounds();
+      let nudging = false;
+      if (area && !dragging && !moving && nudgeWanted) {   // after a resize, ease everything back on screen together
+        const sx = r.minX < area.x ? area.x - r.minX : r.maxX > area.x + area.w ? Math.min(0, area.x + area.w - r.maxX) : 0;
+        const sy = r.minY < area.y ? area.y - r.minY : r.maxY > area.y + area.h ? Math.min(0, area.y + area.h - r.maxY) : 0;
+        if (sx || sy) {
+          const fx = Math.abs(sx) < 0.5 ? sx : sx * 0.22, fy = Math.abs(sy) < 0.5 ? sy : sy * 0.22;
+          C.x += fx; C.y += fy;
+          for (const q of [panel, pFrom, pTo]) if (q) { q.x += fx; q.y += fy; }
+          nudging = Math.abs(sx - fx) > 0.01 || Math.abs(sy - fy) > 0.01;
+          r = bounds();
+        }
+      }
+      if (area && dragging) {
+        // While the slider is held, nothing is nudged: the window just covers the part that is on screen
+        // (what hangs off the edge can't be seen anyway), so macOS never has to push it back.
+        const c = { minX: Math.max(r.minX, area.x), minY: Math.max(r.minY, area.y), maxX: Math.min(r.maxX, area.x + area.w), maxY: Math.min(r.maxY, area.y + area.h) };
+        if (c.maxX - c.minX >= 40 && c.maxY - c.minY >= 40) r = c;
+      }
+      const wx = Math.floor(r.minX), wy = Math.floor(r.minY);
+      const ww = Math.ceil(r.maxX) - wx, wh = Math.ceil(r.maxY) - wy;
+      placeContent(wx, wy);
+      pending = [wx, wy, ww, wh];
+      if (!sending && !moving) flushWindow();
+      return nudging;
+    }
+
+    // Position the bubble and panel inside the window, from the window's screen origin (ox, oy).
+    function placeContent(ox, oy) {
+      frame.style.left = `${C.x - size.w / 2 - ox}px`;
+      frame.style.top = `${C.y - size.h / 2 - oy}px`;
+      frame.style.width = `${size.w}px`;
+      frame.style.height = `${size.h}px`;
+      if (panel) { tools.style.left = `${panel.x - ox}px`; tools.style.top = `${panel.y - oy}px`; }
+    }
+
+    function tick(now) {
+      raf = null;
+      let busy = false;
+      const k = Math.min(1, (now - sT0) / SIZE_MS);
+      const e = easeBack(k);
+      size = { w: sFrom.w + (sTo.w - sFrom.w) * e, h: sFrom.h + (sTo.h - sFrom.h) * e };
+      if (k < 1) busy = true; else size = { ...sTo };
+      if (!dragging && !settling && pTo) {
+        const pk = Math.max(0, Math.min(1, (now - pT0) / PANEL_MS));
+        const pe = easeOut(pk);
+        panel = { x: pFrom.x + (pTo.x - pFrom.x) * pe, y: pFrom.y + (pTo.y - pFrom.y) * pe };
+        if (pk < 1) busy = true; else panel = { ...pTo };
+      }
+      if (render()) busy = true;
+      else if (k >= 1) nudgeWanted = false;   // the resize has settled and fits
+      if (busy) raf = requestAnimationFrame(tick);
+      else { clearTimeout(verifyTimer); verifyTimer = setTimeout(verifyWindow, 120); }
+    }
+    // Once everything has settled, make sure the window really is where the content assumes.
+    async function verifyWindow() {
+      if (raf || sending || moving || !lastSent) return;
+      try {
+        const f = await lumos.invoke('get_window_frame', { label: 'bubble' });
+        const p = lastSent;
+        if (!raf && (Math.abs(f.x - p[0]) > 1 || Math.abs(f.y - p[1]) > 1 || Math.abs(f.w - p[2]) > 1 || Math.abs(f.h - p[3]) > 1)) {
+          pending = p; flushWindow();
+        }
+      } catch (_) {}
+    }
+    const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
 
     function renderTools() {
       tools.hidden = recording;
-      tools.innerHTML = collapsed
-        ? btn('data-expand', 'Camera style', OPEN)
-        : btn('data-collapse', 'Close', CLOSE) + gap
-          + SHAPES.map(([id, label, svg]) => btn(`data-shape="${id}"`, label, svg)).join('')
-          + gap + btn('data-flip', 'Flip camera', FLIP);
+      tools.classList.toggle('shown', shown && !recording);
+      stops.forEach((st, i) => { st.style.left = `${stopX(i)}px`; });
       tools.querySelectorAll('[data-shape]').forEach((b) => b.classList.toggle('sel', b.dataset.shape === cam.shape));
+      if (!dragging) placeThumb(stopX(Math.max(0, SIZES.indexOf(cam.size))));
     }
 
-    let sized = null;        // last window size sent
-    let shrinkTimer = null;
-    let prevShape = null;
-    const setWindow = (width, height) => lumos.invoke('set_window_size', { label: 'bubble', width, height }).catch(() => {});
-
-    // Lay out the frame and bar in the window; macOS keeps the top edge, so the bubble stays put.
-    function layout() {
+    // Retarget the bubble size and (unless the slider is held) the panel's spot beside it.
+    async function layout() {
       const shape = ['circle', 'squircle', 'square', 'rect'].includes(cam.shape) ? cam.shape : 'circle';
       cam.shape = shape;
       frame.className = `bubble-frame ${shape}${cam.mirror ? ' mirror' : ''}${prevShape ? ' ready' : ''}`;
-      const px = { s: 140, m: 200, l: 280 }[cam.size] || 200;
-      const h = shape === 'rect' ? Math.round(px * 0.75) : px;
-      frame.style.width = `${px}px`;
-      frame.style.height = `${h}px`;
-      renderTools();
-      // Centre the bar beside the bubble.
-      const barW = recording ? 0 : tools.offsetWidth + BAR_GAP;
-      const barH = recording ? 0 : tools.offsetHeight;
-      tools.style.marginTop = `${Math.max(0, Math.round((h - barH) / 2))}px`;
-      const w = PAD * 2 + px + barW;
-      const ht = PAD * 2 + Math.max(h, barH);
-      if (prevShape && prevShape !== shape) {
-        // Squish like jelly; the frame animates, so keep the window big enough until it settles.
-        frame.classList.remove('goo'); void frame.offsetWidth; frame.classList.add('goo');
-      }
+      if (prevShape && prevShape !== shape) { frame.classList.remove('goo'); void frame.offsetWidth; frame.classList.add('goo'); }
       prevShape = shape;
-      clearTimeout(shrinkTimer);
-      if (sized && (w < sized[0] || ht < sized[1])) {
-        setWindow(Math.max(w, sized[0]), Math.max(ht, sized[1]));
-        shrinkTimer = setTimeout(() => { sized = [w, ht]; setWindow(w, ht); }, 700);
-        sized = [Math.max(w, sized[0]), Math.max(ht, sized[1])];
-      } else {
-        sized = [w, ht];
-        setWindow(w, ht);
-      }
+      renderTools();
+      panelIn = recording ? false : (shown || panelIn);
+      if (!raf && !dragging && !settling) await syncCenter();   // pick up where the user dragged the window to
+      if (!C) return;
+      const to = targetSize();
+      if (!size) { size = { ...to }; sFrom = size; sTo = to; }
+      else if (sTo.w !== to.w || sTo.h !== to.h) { sFrom = { ...size }; sTo = to; sT0 = performance.now(); nudgeWanted = true; }
+      const barH = tools.offsetHeight;
+      const spot = { x: C.x + to.w / 2 + BAR_GAP, y: C.y - barH / 2 };
+      if (!panel) { panel = { ...spot }; pFrom = panel; pTo = spot; }
+      else if (!dragging && !settling && (pTo.x !== spot.x || pTo.y !== spot.y)) { pFrom = { ...panel }; pTo = spot; pT0 = performance.now(); }
+      render();
+      kick();
     }
 
     async function applySettings() {
-      try { cam = await lumos.call('settings.get', { path: 'camera' }); } catch (_) {}
+      try {
+        const next = await lumos.call('settings.get', { path: 'camera' });
+        cam = dragging ? { ...next, size: cam.size } : next;
+      } catch (_) {}
       layout();
     }
+
+    // Magnetic slider: the thumb follows the pointer but leans toward the nearest stop; on release it
+    // flies to that stop on a spring, and the bubble resizes to match.
+    const sliderX = (e) => Math.max(THUMB / 2, Math.min(TRACK - THUMB / 2, e.clientX - sizeEl.getBoundingClientRect().left));
+    function dragTo(e) {
+      const x = sliderX(e);
+      const i = nearest(x);
+      placeThumb(x + (stopX(i) - x) * 0.3);
+      if (cam.size !== SIZES[i]) { cam.size = SIZES[i]; layout(); }
+    }
+    sizeEl.addEventListener('pointerdown', (e) => {
+      clearTimeout(settleTimer); settling = false;
+      dragging = true;     // the panel holds its place on screen while the slider is held
+      sizeEl.setPointerCapture(e.pointerId);
+      sizeEl.classList.add('drag');
+      dragTo(e);
+    });
+    sizeEl.addEventListener('pointermove', (e) => { if (dragging) dragTo(e); });
+    const release = async (e) => {
+      if (!dragging) return;
+      dragging = false;
+      settling = true;
+      sizeEl.classList.remove('drag');
+      const i = nearest(sliderX(e));
+      cam.size = SIZES[i];
+      placeThumb(stopX(i));
+      layout();
+      // Only now, after a short beat, does the panel glide to its place beside the bubble.
+      settleTimer = setTimeout(() => { settling = false; layout(); }, SETTLE_MS);
+      try { await lumos.call('settings.set', { patch: { 'camera.size': SIZES[i] } }); } catch (_) {}
+    };
+    sizeEl.addEventListener('pointerup', release);
+    sizeEl.addEventListener('pointercancel', release);
 
     tools.addEventListener('click', async (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.hasAttribute('data-collapse') || b.hasAttribute('data-expand')) {
-        collapsed = b.hasAttribute('data-collapse');
-        localStorage.setItem('bubbleToolsCollapsed', collapsed ? '1' : '0');
-        return layout();
-      }
       const patch = b.dataset.shape ? { 'camera.shape': b.dataset.shape } : { 'camera.mirror': !cam.mirror };
       try { await lumos.call('settings.set', { patch }); } catch (_) {}
       applySettings();
     });
 
-    function setRecording(on) { if (recording !== on) { recording = on; layout(); } }
+    // Hover the bubble (or the panel) to show the panel; it goes away shortly after the pointer leaves.
+    function hover(on) {
+      clearTimeout(hideTimer);
+      if (on) {
+        clearTimeout(keepTimer);
+        if (!shown) { shown = true; layout(); }
+      } else if (shown) {
+        hideTimer = setTimeout(() => {
+          hideTimer = null;
+          if (dragging) return hover(false);
+          shown = false; layout();
+          keepTimer = setTimeout(() => { panelIn = false; render(); }, 400);   // after the fade-out
+        }, HIDE_DELAY);
+      }
+    }
+    // Only the bubble and the panel count as hovering, not the transparent margin of the window. The
+    // bubble is a floating panel that is never the active window, so the pointer is polled rather than
+    // trusting mouse events to arrive.
+    let over = false;
+    async function pollPointer() {
+      if (!C || !size) return;
+      let st;
+      try { st = await lumos.invoke('pointer_state'); } catch (_) { return; }
+      const now = performance.now();
+      // The user dragging the window around: follow it (never move it ourselves meanwhile).
+      if (lastSent && !sending && !raf) {
+        const dx = st.win.x - lastSent[0], dy = st.win.y - lastSent[1];
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+          C.x += dx; C.y += dy;
+          for (const q of [panel, pFrom, pTo]) if (q) { q.x += dx; q.y += dy; }
+          lastSent = [st.win.x, st.win.y, lastSent[2], lastSent[3]];
+          moving = true; movedAt = now; nudgeWanted = false;
+        }
+      }
+      if (moving && now - movedAt > 250) { moving = false; render(); }
+      if (recording) return;
+      const inFrame = Math.abs(st.x - C.x) <= size.w / 2 && Math.abs(st.y - C.y) <= size.h / 2;
+      const inPanel = shown && panel && st.x >= panel.x && st.x <= panel.x + tools.offsetWidth && st.y >= panel.y && st.y <= panel.y + tools.offsetHeight;
+      const hovering = inFrame || inPanel;
+      if (hovering !== over) { over = hovering; hover(hovering); }
+    }
+    setInterval(pollPointer, 60);
+    // Pressing on the bubble starts a native window drag, which takes over the mouse: hold off moving the
+    // window until it has been still for a moment.
+    for (const el of [frame, tools]) {
+      el.addEventListener('mousedown', (e) => { if (!e.target.closest('button, .bt-size')) { moving = true; movedAt = performance.now(); nudgeWanted = false; } });
+    }
+    for (const el of [frame, tools]) {   // and take the events too when they do arrive
+      el.addEventListener('mouseenter', () => { over = true; hover(true); });
+      el.addEventListener('mouseleave', () => { over = false; hover(false); });
+    }
+
+    function setRecording(on) { if (recording !== on) { recording = on; if (on) panelIn = false; layout(); } }
     async function refreshRecording() {
       try { const st = await lumos.call('recording.status'); setRecording(!['idle', 'failed'].includes(st.state)); } catch (_) {}
     }
 
+    // The camera runs while the bubble is shown. Switching desktops must not stop it, so this follows
+    // the app's explicit show/hide, not page visibility. A watchdog restarts a stalled stream.
+    let want = false;
+    let video = null;
     async function startCamera() {
+      want = true;
       if (stream) return;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-        const v = document.createElement('video');
-        v.autoplay = true; v.muted = true; v.playsInline = true; v.srcObject = stream;
-        frame.replaceChildren(v);
+        stream.getTracks().forEach((t) => t.addEventListener('ended', () => { stream = null; if (want) setTimeout(startCamera, 500); }));
+        video = document.createElement('video');
+        video.autoplay = true; video.muted = true; video.playsInline = true; video.srcObject = stream;
+        frame.replaceChildren(video);
       } catch (e) {
         frame.replaceChildren(Object.assign(document.createElement('span'), { textContent: 'Camera preview unavailable. Allow camera access for Lumos in System Settings.' }));
       }
     }
 
     function stopCamera() {
+      want = false;
       if (stream) stream.getTracks().forEach((t) => t.stop());
       stream = null;
+      video = null;
     }
 
-    // Release the camera while the bubble is hidden so the camera light goes off.
-    document.addEventListener('visibilitychange', () => (document.hidden ? stopCamera() : startCamera()));
+    setInterval(() => {
+      if (!want) return;
+      if (!stream) startCamera();
+      else if (video && video.paused) video.play().catch(() => {});
+    }, 3000);
+
+    lumos.on('bubble-visible', (on) => (on ? startCamera() : stopCamera()));
     lumos.onEvent((ev) => {
       if (ev.type === 'settings.changed') applySettings();
       if (ev.type === 'recorder.stateChanged') setRecording(!['idle', 'failed'].includes(ev.data.state));
     });
     refreshRecording();
     applySettings();
-    if (!document.hidden) startCamera();
+    lumos.invoke('is_window_visible', { label: 'bubble' }).then((on) => { if (on) startCamera(); }).catch(() => {});
   </script>
 </body>
 </html>

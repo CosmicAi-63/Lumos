@@ -428,9 +428,9 @@ body.notes { padding: 6px; overflow: hidden; }
 
 /* ---- bubble ---- */
 /* The padding leaves room for the squish animation inside the transparent window. */
-body.bubble { height: 100%; overflow: hidden; display: flex; flex-direction: row; align-items: flex-start; padding: 10px; }
-.bubble-frame { position: relative; flex: none; overflow: hidden; background: #222 center / cover; border-radius: 50%; display: grid; place-items: center; color: #bbb; text-align: center; padding: 14px; font-size: 12px; }
-.bubble-frame.ready { transition: width .6s var(--goo), height .6s var(--goo), border-radius .6s var(--goo); }
+body.bubble { position: relative; height: 100%; overflow: hidden; padding: 10px; }
+.bubble-frame { position: absolute; left: 10px; top: 10px; overflow: hidden; background: #222 center / cover; border-radius: 50%; display: grid; place-items: center; color: #bbb; text-align: center; padding: 14px; font-size: 12px; }
+.bubble-frame.ready { transition: border-radius .6s var(--goo); }
 .bubble-frame.goo { animation: goo .65s ease-out; }
 .bubble-frame.circle { border-radius: 50%; }
 .bubble-frame.squircle { border-radius: 30%; }
@@ -445,13 +445,26 @@ body.bubble { --goo: cubic-bezier(.34, 1.5, .64, 1); }
   75% { transform: scale(1.02, .98); }
   100% { transform: scale(1, 1); }
 }
-/* The style bar sits to the right of the bubble, in the same window, so dragging either moves both. */
-.bubble-tools { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; margin-left: 8px; padding: 4px; border-radius: 12px; background: rgba(28,28,30,.9); box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+/* The style panel sits to the right of the bubble, in the same window, so dragging either moves both. */
+.bubble-tools { position: absolute; left: 0; top: 0; padding: 8px 10px; border-radius: 16px; background: rgba(28,28,30,.92); box-shadow: 0 2px 12px rgba(0,0,0,.3); opacity: 0; transform: translateX(-8px) scale(.96); transform-origin: left center; pointer-events: none; transition: opacity .18s ease, transform .28s cubic-bezier(.34, 1.4, .64, 1); }
+.bubble-tools.shown { opacity: 1; transform: none; pointer-events: auto; }
 .bubble-tools[hidden] { display: none; }
-.bubble-tools button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 7px; background: none; color: #d6d6d8; padding: 0; }
-.bubble-tools button:hover { background: rgba(255,255,255,.14); color: #fff; }
-.bubble-tools button.sel { background: rgba(255,255,255,.22); color: #fff; }
-.bubble-tools .gap { height: 1px; align-self: stretch; margin: 3px; background: rgba(255,255,255,.22); }
+.bubble-tools .bt-full { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.bubble-tools .bt-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bubble-tools .bt-pill { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: rgba(255,255,255,.07); }
+.bubble-tools button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: #cfcfd2; padding: 0; }
+.bubble-tools button:hover { background: rgba(255,255,255,.12); color: #fff; }
+.bubble-tools button.sel { background: rgba(255,255,255,.9); color: #1c1c1e; }
+/* Magnetic size slider: a cone that widens from small to large, with five stops. */
+.bt-size { position: relative; width: 200px; height: 24px; touch-action: none; cursor: pointer; }
+.bt-size .bt-cone { position: absolute; left: 0; right: 0; top: 2px; bottom: 2px; background: rgba(255,255,255,.12); clip-path: polygon(0 46%, 100% 8%, 100% 92%, 0 54%); }
+.bt-size .bt-fill { height: 100%; background: #f2f2f2; }
+.bt-size .bt-stop { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: rgba(255,255,255,.4); transition: opacity .2s; }
+.bt-size .bt-stop.past { opacity: 0; }
+.bt-size .bt-thumb { position: absolute; left: 0; top: 1px; width: 22px; height: 22px; border-radius: 50%; background: #8e9096; box-shadow: 0 1px 4px rgba(0,0,0,.4); transition: transform .5s cubic-bezier(.34, 1.7, .5, 1), scale .2s; }
+.bt-size .bt-cone .bt-fill { transition: width .5s cubic-bezier(.34, 1.7, .5, 1); }
+.bt-size.drag .bt-thumb { transition: scale .2s; scale: 1.12; }
+.bt-size.drag .bt-cone .bt-fill { transition: none; }
 .tb.draw.on, .tb.notes.on { background: color-mix(in srgb, var(--accent) 24%, transparent); color: #ffb26b; box-shadow: inset 0 0 0 1.5px var(--accent); }
 /* Idle toolbar: a record button that matches the popover's Start recording. */
 .tb.rec { color: var(--danger); transition: transform var(--duration-quick) var(--ease-smooth-out), background-color var(--duration-quick) var(--ease-smooth-out); }

@@ -162,7 +162,7 @@ Stored at `~/Library/Application Support/Lumos/settings.json` (Linux: `$XDG_CONF
   "camera": {
     "enabled": true, "deviceId": null,     // null = system default
     "shape": "circle",                     // circle | squircle | square | rect
-    "size": "m",                           // s | m | l
+    "size": "m",                           // xs | s | m | l | xl
     "position": { "anchor": "bottomLeft", "x": 0.04, "y": 0.78 },
     "mirror": true,
     "resolution": "720p",                  // 720p | 1080p
