@@ -250,6 +250,20 @@ body.menu { padding: 12px; height: auto; }
 .icon-btn.gear:hover svg { transform: rotate(90deg); }
 .icon-btn.notes-btn:hover svg { transform: translateY(-1px) rotate(-4deg); }
 .icon-btn.lib:hover svg { transform: scale(1.08); }
+.icon-btn.report { opacity: .75; }
+.icon-btn.report:hover { opacity: 1; color: var(--accent-text); }
+.icon-btn.report:hover svg { transform: translateY(-1px); }
+
+/* Update available: one quiet row under the header, with a sunset button like Start recording. */
+.update { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--sun-yellow) 10%, #fff); animation: acc-rise var(--duration-fast) var(--ease-smooth-out) both; }
+.upd-text { flex: 1; min-width: 0; display: grid; font-size: 12px; }
+.upd-text b { font-size: 13px; font-weight: 600; }
+.upd-sub { color: var(--muted); }
+.upd-btn { border: 0; border-radius: 9px; padding: 6px 14px; background: var(--sunset); color: var(--accent-ink); font-weight: 600; text-shadow: 0 1px 1px rgba(150,50,0,.35);
+  transition: transform var(--duration-quick) var(--ease-smooth-out), filter var(--duration-quick) var(--ease-out); }
+.upd-btn:hover { filter: brightness(1.05); }
+.upd-btn:active { transform: scale(.96); }
 
 /* Source tiles: Display and Window are split buttons (pick | list), Area spans the row. */
 .src-block { display: grid; grid-template-columns: minmax(0, 1fr); }
