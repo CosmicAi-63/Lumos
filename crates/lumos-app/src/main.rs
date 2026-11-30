@@ -156,14 +156,6 @@ fn hide_window(app: AppHandle, label: String) -> Result<(), String> {
 /// hovered (a floating panel that is not the active window gets no reliable mouse-move events) and
 /// whether the user is dragging the window around.
 #[tauri::command]
-fn debug_log(line: String) {
-    use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/lumos-bubble.log") {
-        let _ = writeln!(f, "{line}");
-    }
-}
-
-#[tauri::command]
 fn pointer_state(app: AppHandle) -> Result<Value, String> {
     let w = app.get_webview_window("bubble").ok_or("no bubble")?;
     let f = w.scale_factor().map_err(|e| e.to_string())?;
@@ -447,15 +439,6 @@ async fn pick_files() -> Result<Vec<String>, String> {
     Ok(osascript(&script).await?.map(|s| s.lines().map(str::to_owned).filter(|l| !l.is_empty()).collect()).unwrap_or_default())
 }
 
-/// Open a file with its default app (the video player).
-#[tauri::command]
-fn open_path(path: String) -> Result<(), String> {
-    if !std::path::Path::new(&path).exists() {
-        return Err(format!("{path} does not exist"));
-    }
-    Command::new("open").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
-}
-
 /// Open one pane of System Settings > Privacy & Security and show Lumos.app in Finder, so the
 /// user can drag it into the list (dropping it there turns the permission on). Changes nothing itself.
 #[tauri::command]
@@ -563,7 +546,7 @@ fn main() {
     let builder = builder.plugin(tauri_nspanel::init());
     let built = builder
         .manage(app_state.clone())
-        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, debug_log, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_path, open_privacy_pane, check_update, install_update, open_link, quit])
+        .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_privacy_pane, check_update, install_update, open_link, quit])
         .setup(move |app| {
             // Lumos lives in the menu bar: no Dock icon, no Dock bounce.
             app.set_activation_policy(ActivationPolicy::Accessory);
