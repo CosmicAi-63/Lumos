@@ -556,8 +556,9 @@ func open(_ cmd: [String: Any]) async throws -> (Session, [String: Any]) {
 
     if camera != nil {
         let wanted = camera?["deviceId"] as? String
-        let dev = wanted.flatMap { AVCaptureDevice(uniqueID: $0) } ?? AVCaptureDevice.default(for: .video)
-        guard let dev else { throw Fail(code: "NOT_FOUND", message: "no camera found") }
+        // The chosen camera or none: never swap in another one when the chosen camera is missing.
+        let dev = wanted.map { AVCaptureDevice(uniqueID: $0) } ?? AVCaptureDevice.default(for: .video)
+        guard let dev else { throw Fail(code: "NOT_FOUND", message: wanted == nil ? "no camera found" : "the chosen camera isn't connected") }
         let c = AVCaptureSession()
         c.sessionPreset = .hd1280x720
         let input = try AVCaptureDeviceInput(device: dev)

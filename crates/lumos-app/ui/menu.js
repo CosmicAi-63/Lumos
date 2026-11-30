@@ -48,6 +48,9 @@
 
   const esc = lumos.esc;
   const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+  // The chosen camera is still plugged in (or no camera was ever picked, so the Mac's default is used).
+  // Before the list has loaded, assume it is.
+  const camConnected = () => !prefs.camId || !devices.cams.length || devices.cams.some((d) => d.id === prefs.camId);
   const nameOf = (list, id, fallback) => (list.find((d) => d.id === id) || list.find((d) => d.default) || list[0] || { name: fallback }).name;
   const mainDisplay = () => devices.displays.find((d) => d.main) || devices.displays[0];
   const displayName = (id) => (devices.displays.find((d) => d.id === id) || mainDisplay() || { name: 'Main display' }).name;
@@ -56,7 +59,7 @@
   // the toolbar's Record button always uses the popover's latest choices.
   function startParams() {
     const params = {
-      camera: { enabled: prefs.camOn, deviceId: prefs.camOn ? prefs.camId : null },
+      camera: { enabled: prefs.camOn && camConnected(), deviceId: prefs.camOn ? prefs.camId : null },
       mic: { enabled: prefs.micOn, deviceId: prefs.micOn ? prefs.micId : null },
       systemAudio: audio.systemAudio,
     };
@@ -80,7 +83,7 @@
 
   const devOn = (k) => (k === 'cam' ? prefs.camOn : k === 'mic' ? prefs.micOn : audio.systemAudio);
   function devName(k) {
-    if (k === 'cam') return prefs.camOn ? nameOf(devices.cams, prefs.camId, 'No camera found') : 'No camera';
+    if (k === 'cam') return !prefs.camOn ? 'No camera' : (!prefs.camId || camConnected()) ? nameOf(devices.cams, prefs.camId, 'No camera found') : 'Camera not connected';
     if (k === 'mic') return prefs.micOn ? nameOf(devices.mics, prefs.micId, 'No microphone found') : 'No microphone';
     return 'Record system audio';
   }
@@ -100,7 +103,7 @@
       return id == null ? null : String(id);
     }
     if (list === 'window') return kind() === 'window' ? String(s.windowId) : null;
-    if (list === 'cam') return prefs.camOn ? String(prefs.camId || (devices.cams.find((d) => d.default) || devices.cams[0] || {}).id || '') : '';
+    if (list === 'cam') return prefs.camOn ? String(prefs.camId || (devices.cams.find((d) => d.default) || {}).id || '') : '';
     return prefs.micOn ? String(prefs.micId || (devices.mics.find((d) => d.default) || devices.mics[0] || {}).id || '') : '';
   }
 

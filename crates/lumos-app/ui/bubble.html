@@ -333,32 +333,98 @@
     // the app's explicit show/hide, not page visibility. A watchdog restarts a stalled stream.
     let want = false;
     let video = null;
+    let opening = false;
+    let retry = false;      // the last try failed in a way worth trying again (list unreadable, camera not answering)
+    let openedFor = null;   // engine id of the camera the stream shows
+    const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(k) ?? JSON.stringify(d)); } catch (_) { return d; } };
+    const note = (text) => frame.replaceChildren(Object.assign(document.createElement('span'), { textContent: text }));
+    const sameName = (a, b) => a.normalize().trim().toLowerCase() === b.normalize().trim().toLowerCase();
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+    const VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 } };
+
+    // The camera chosen in the popover: its 'camId', or the Mac's default camera if none was ever
+    // picked (what the popover shows). Never any other camera: if that one isn't connected, the
+    // camera is off. null = off, undefined = the camera list couldn't be read.
+    async function chosenCamera() {
+      if (pref('camOn', true) === false) return null;
+      let cams;
+      try { cams = await lumos.call('sources.cameras'); } catch (_) { return undefined; }
+      const id = pref('camId', null);
+      return (id ? cams.find((c) => c.id === id) : cams.find((c) => c.default)) || null;
+    }
+
+    // WebKit has its own camera ids, so the chosen camera is found by name. Names are hidden until
+    // camera access has been used once on this page; if so, open any camera briefly to unlock them.
+    async function webcamNamed(name) {
+      const find = async () => (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'videoinput' && d.label && sameName(d.label, name));
+      let dev = await find();
+      if (dev) return { dev };
+      const probe = await withTimeout(navigator.mediaDevices.getUserMedia({ video: VIDEO, audio: false }), 6000).catch((e) => e);
+      if (probe instanceof Error) {
+        if (probe.name === 'NotAllowedError') throw probe;
+      } else {
+        const track = probe.getVideoTracks()[0];
+        if (track && sameName(track.label, name)) return { stream: probe };   // it opened the right one
+        probe.getTracks().forEach((t) => t.stop());
+      }
+      dev = await find();
+      return dev ? { dev } : null;
+    }
+
+    function show(s, camId) {
+      stream = s;
+      openedFor = camId;
+      s.getTracks().forEach((t) => t.addEventListener('ended', () => { if (stream === s) { stream = null; openedFor = null; } if (want) setTimeout(startCamera, 500); }));
+      video = document.createElement('video');
+      video.autoplay = true; video.muted = true; video.playsInline = true; video.srcObject = s;
+      frame.replaceChildren(video);
+    }
+
     async function startCamera() {
       want = true;
-      if (stream) return;
+      if (opening) return;
+      opening = true;
+      retry = false;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-        stream.getTracks().forEach((t) => t.addEventListener('ended', () => { stream = null; if (want) setTimeout(startCamera, 500); }));
-        video = document.createElement('video');
-        video.autoplay = true; video.muted = true; video.playsInline = true; video.srcObject = stream;
-        frame.replaceChildren(video);
+        const cam = await chosenCamera();
+        if (cam === undefined) { retry = true; return; }
+        if (stream && cam && openedFor === cam.id) return;           // already showing it
+        closeStream();
+        if (!cam) { note(pref('camOn', true) === false ? 'Camera off' : 'Camera off: the chosen camera isn’t connected'); return; }
+        const got = await webcamNamed(cam.name);
+        if (!want) { got?.stream?.getTracks().forEach((t) => t.stop()); return; }
+        if (!got) { note(`Camera off: can’t open ${cam.name}`); return; }
+        const s = got.stream || await withTimeout(navigator.mediaDevices.getUserMedia({ video: { ...VIDEO, deviceId: { exact: got.dev.deviceId } }, audio: false }), 8000);
+        if (!want) { s.getTracks().forEach((t) => t.stop()); return; }
+        show(s, cam.id);
       } catch (e) {
-        frame.replaceChildren(Object.assign(document.createElement('span'), { textContent: 'Camera preview unavailable. Allow camera access for Lumos in System Settings.' }));
+        if (e && e.name === 'NotAllowedError') note('Camera preview unavailable. Allow camera access for Lumos in System Settings.');
+        else { retry = true; note('Camera off: the chosen camera isn’t responding'); }
+      } finally {
+        opening = false;
       }
+    }
+
+    function closeStream() {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+      openedFor = null;
+      video = null;
     }
 
     function stopCamera() {
       want = false;
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-      stream = null;
-      video = null;
+      closeStream();
     }
+
+    // A new choice in the popover, or a camera plugged in or out, switches the bubble right away.
+    addEventListener('storage', (e) => { if (want && (e.key === 'camId' || e.key === 'camOn' || e.key === null)) startCamera(); });
+    navigator.mediaDevices.addEventListener?.('devicechange', () => { if (want) startCamera(); });
 
     setInterval(() => {
       if (!want) return;
-      if (!stream) startCamera();
-      else if (video && video.paused) video.play().catch(() => {});
-    }, 3000);
+      if (!stream && retry) startCamera();
+      else if (video && video.paused) video.play().catch(() => {});    }, 3000);
 
     lumos.on('bubble-visible', (on) => (on ? startCamera() : stopCamera()));
     lumos.onEvent((ev) => {

@@ -39,10 +39,14 @@
   const camOn = () => pref('camOn', true) !== false;
   // The popover's current choices (it keeps 'lastStart' up to date). Camera and mic are read fresh,
   // and system audio is left to Settings, so a recording started here matches the popover exactly.
-  const startParams = () => {
+  // The chosen camera only: if it isn't connected, the camera is off for this recording.
+  const startParams = async () => {
     const params = pref('lastStart', {}) || {};
     delete params.systemAudio;
-    params.camera = { enabled: camOn(), deviceId: camOn() ? pref('camId', null) : null };
+    const camId = camOn() ? pref('camId', null) : null;
+    let camThere = true;
+    if (camId) try { camThere = (await lumos.call('sources.cameras')).some((c) => c.id === camId); } catch (_) {}
+    params.camera = { enabled: camOn() && camThere, deviceId: camId };
     const micOn = pref('micOn', true) !== false;
     params.mic = { enabled: micOn, deviceId: micOn ? pref('micId', null) : null };
     return params;
@@ -224,7 +228,8 @@
     setVisible('toolbar', busy || (pinned && !wins.mainFocused));
     // The camera bubble stays up on every desktop until the camera is turned off or Lumos quits.
     // It only steps aside while the library or settings window is open (never while recording).
-    setVisible('bubble', camOn() && (!idle || !wins.mainVisible));
+    // A recording whose camera is off (its chosen camera wasn't connected) hides it, so it isn't recorded.
+    setVisible('bubble', camOn() && (idle ? !wins.mainVisible : st.cameraEnabled !== false));
     syncMicCheck(shown.toolbar && checking && mic.isConnected && nextMicOn());
     // Keep checking while a save runs, in case an event was missed.
     clearTimeout(timers.poll);
@@ -289,14 +294,14 @@
       confirming = null;
       await lumos.call('recording.cancel', { confirm: true });
       // Start again with the same source, camera and mic the menu last used.
-      if (what === 'restart') await lumos.call('recording.start', startParams());
+      if (what === 'restart') await lumos.call('recording.start', await startParams());
     },
     dismiss() { saved = null; note = null; render(); },
     // Same source, camera and mic the popover last used; with none yet, the Settings defaults.
     async record() {
       syncMicCheck(false);
       await lumos.invoke('hide_window', { label: 'menu' });
-      await lumos.call('recording.start', startParams());
+      await lumos.call('recording.start', await startParams());
     },
     notes: () => lumos.invoke(wins.notes ? 'hide_window' : 'show_window', { label: 'notes' }),
     unpin() { pinned = false; render(); },
