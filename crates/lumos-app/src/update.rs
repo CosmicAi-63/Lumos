@@ -53,7 +53,44 @@ async fn run(cmd: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     }
 }
 
+/// The latest release, from the API (which also gives the zip's sha256). The API allows only 60 calls an
+/// hour per IP, which a shared network or VPN can use up, so when it fails the release page's redirect
+/// is read instead. That path has no digest; the signature, bundle id and version checks still apply.
 async fn fetch_latest() -> Result<Option<Release>, String> {
+    match fetch_latest_api().await {
+        Ok(r) => Ok(r),
+        Err(api) => {
+            tracing::debug!("release API failed ({api}); trying the release page");
+            fetch_latest_web().await.map_err(|web| format!("{api}; {web}"))
+        }
+    }
+}
+
+/// `github.com/<repo>/releases/latest` redirects to `.../releases/tag/<tag>`.
+async fn fetch_latest_web() -> Result<Option<Release>, String> {
+    let url = format!("https://github.com/{REPO}/releases/latest");
+    let head = run("curl", &["-fsSI", "--max-time", "10", "-H", "User-Agent: Lumos-updater", &url]).await?;
+    let Some(tag) = tag_from_redirect(&String::from_utf8_lossy(&head)) else { return Ok(None) };
+    // Pinned to the tag, so a release published in between can't swap the file under us.
+    let zip_url = format!("https://github.com/{REPO}/releases/download/{tag}/{ASSET}");
+    Ok(Some(Release { version: tag.trim_start_matches('v').to_owned(), zip_url, sha256: None }))
+}
+
+/// The tag in a `location: https://github.com/o/r/releases/tag/v1.2.3` response header.
+fn tag_from_redirect(headers: &str) -> Option<String> {
+    let loc = headers.lines().rev().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.trim().eq_ignore_ascii_case("location").then(|| v.trim())
+    })?;
+    let tag = loc.split("/releases/tag/").nth(1)?.split(['?', '#', '/']).next()?.trim();
+    (!tag.is_empty()).then(|| tag.to_owned())
+}
+
+/// What a person sees when both ways of checking fail; the details go to the log. The release page
+/// isn't rate-limited like the API, so a failure there almost always means no connection.
+const CHECK_FAILED: &str = "Couldn't reach GitHub to check for updates. Check your internet connection and try again.";
+
+async fn fetch_latest_api() -> Result<Option<Release>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let body = run(
         "curl",
@@ -106,16 +143,19 @@ fn cannot_install(bundle: Option<&Path>) -> Option<String> {
     }
 }
 
-/// What the popover shows. Never fails: no network means "no update".
+/// What the popover and Settings show. Never fails: a check that couldn't reach GitHub says so in
+/// `error`, so it never looks the same as "up to date".
 pub async fn check(home: &Path, force: bool) -> Value {
     let failed = std::fs::read_to_string(home.join(FAILED_MARKER)).ok();
     if failed.is_some() {
         let _ = std::fs::remove_file(home.join(FAILED_MARKER));
     }
+    let mut error = None;
     let release = match latest(force).await {
         Ok(r) => r,
         Err(e) => {
-            tracing::debug!("update check failed: {e}");
+            tracing::warn!("update check failed: {e}");
+            error = Some(CHECK_FAILED);
             None
         }
     };
@@ -128,6 +168,7 @@ pub async fn check(home: &Path, force: bool) -> Value {
         "canInstall": available && reason.is_none(),
         "reason": reason,
         "failed": failed.map(|s| s.trim().to_owned()),
+        "error": error,
     })
 }
 
@@ -145,7 +186,13 @@ pub async fn install(home: &Path) -> Result<(), String> {
         return Err(why);
     }
     let app = bundle.expect("checked by cannot_install");
-    let release = latest(true).await?.ok_or("There is no update to install.")?;
+    let release = latest(true)
+        .await
+        .map_err(|e| {
+            tracing::warn!("update check failed: {e}");
+            CHECK_FAILED.to_string()
+        })?
+        .ok_or("There is no update to install.")?;
     if !is_newer(&release.version, CURRENT) {
         return Err("Lumos is already up to date.".into());
     }
@@ -235,5 +282,16 @@ mod tests {
         assert!(!is_newer("v0.2.0", "0.2.0"));
         assert!(!is_newer("0.1.9", "0.2.0"));
         assert!(!is_newer("0.2.0-beta", "0.2.0"));
+    }
+
+    #[test]
+    fn tag_from_release_page_redirect() {
+        let h = "HTTP/2 302\r\ndate: Mon, 30 Nov 2026 22:00:00 GMT\r\nLocation: https://github.com/CosmicAi-63/Lumos/releases/tag/v0.3.0\r\n\r\n";
+        assert_eq!(tag_from_redirect(h).as_deref(), Some("v0.3.0"));
+        // curl -I can print several responses; the last location wins.
+        let two = "HTTP/2 301\r\nlocation: https://github.com/old/Lumos/releases/latest\r\n\r\nHTTP/2 302\r\nlocation: https://github.com/CosmicAi-63/Lumos/releases/tag/v1.2.3?x=1\r\n\r\n";
+        assert_eq!(tag_from_redirect(two).as_deref(), Some("v1.2.3"));
+        assert_eq!(tag_from_redirect("HTTP/2 302\r\nlocation: https://github.com/CosmicAi-63/Lumos/releases\r\n"), None);
+        assert_eq!(tag_from_redirect("HTTP/2 200\r\ncontent-type: text/html\r\n"), None);
     }
 }

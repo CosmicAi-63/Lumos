@@ -35,7 +35,11 @@ Lumos runs on macOS 14 (Sonoma) or later on Apple Silicon (M1 and newer). Window
 
 ### Updating
 
-When a new version is out, the menu-bar popover shows **Update available**. Click **Update**: Lumos downloads it, replaces itself and reopens. Running `npx lumos-recorder` again also updates it. Version 0.1.0 has no updater, so if you have it, download the new version once by hand.
+When a new version is out, the menu-bar popover shows **Update available**. Click **Update**: Lumos downloads it, replaces itself and reopens. **Settings → Updates** shows your version and has a **Check for updates** button that says whether you're up to date, or why it couldn't check.
+
+Running `npx lumos-recorder` again also updates Lumos, in place, wherever it's installed. If it finds other copies of Lumos on your Mac, it lists them so you can move them to the Trash.
+
+Version 0.1.0 has no updater. If you have it, run `npx lumos-recorder` once (or download the DMG), and updates work from then on.
 
 To check for updates, Lumos asks GitHub for the latest release when it starts and at most every half hour while you use it. That request carries nothing about you or your recordings.
 
