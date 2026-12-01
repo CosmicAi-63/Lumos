@@ -46,10 +46,14 @@
   <script src="lumos.js"></script>
   <script>
     (() => {
-      const kind = new URLSearchParams(location.search).get('kind');
-      const list = kind === 'screen' ? 'Screen & System Audio Recording' : 'Accessibility';
-      document.getElementById('sub').textContent =
-        `Drop it on the ${list} list above, then make sure its switch is on. Already there? Just switch it on.`;
+      // Lumos reuses this window for both lists, so the text can change after it loads.
+      window.setKind = (kind) => {
+        const sub = document.getElementById('sub');
+        sub.textContent = kind === 'screen'
+          ? 'Drop it on the Screen & System Audio Recording list above, then switch it on. Lumos will then quit and reopen to finish.'
+          : 'Drop it on the Accessibility list above, then make sure its switch is on. Already there? Just switch it on.';
+      };
+      window.setKind(new URLSearchParams(location.search).get('kind'));
       // A native drag of Lumos.app, so System Settings accepts the drop like one from Finder.
       document.getElementById('well').addEventListener('mousedown', (e) => {
         if (e.button === 0) lumos.invoke('start_app_drag').catch(() => {});

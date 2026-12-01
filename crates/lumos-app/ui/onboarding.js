@@ -18,7 +18,7 @@
       icon: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/>') },
     { k: 'accessibility', name: 'Accessibility', why: 'Lets Lumos follow your clicks and keys while you record.', req: true,
       icon: svg('<circle cx="12" cy="4.5" r="1.6"/><path d="M5 8.5l7 1.5 7-1.5"/><path d="M12 10v4.5l-3 6"/><path d="M12 14.5l3 6"/>') },
-    { k: 'screen', name: 'Screen & System Audio Recording', why: 'Records your screen and the sound your Mac plays.', req: true,
+    { k: 'screen', name: 'Screen & System Audio Recording', why: 'Records your screen and the sound your Mac plays. Lumos quits and reopens once after you switch it on.', req: true,
       icon: svg('<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8.5 20h7"/><path d="M12 16.5V20"/>') },
   ];
   const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -29,6 +29,7 @@
   const asking = {};                                         // a macOS dialog is up for this one
   let pollTimer = null;
   let err = '';
+  let reopened = false;   // just came back from Quit & Reopen
 
   // ---------- ambient sound: a soft generated pad, no audio files ----------
   // Ambient pad loudness and timing, in seconds: swell in, stay a while, fade out for good.
@@ -192,9 +193,10 @@
     let note = '';
     if (err) note = esc(err);
     else if (requiredDone()) note = granted('camera') && granted('microphone') ? 'Everything is on.' : 'Camera and microphone are optional. You can allow them later from the menu.';
-    else if (opened.screen && !granted('screen')) note = '<b>Switched on Screen Recording?</b> Lumos has to quit and reopen before macOS lets it record.';
+    else if (reopened && granted('screen')) note = '<b>Welcome back.</b> Lumos reopened and Screen Recording is on.';
+    else if (opened.screen && !granted('screen')) note = '<b>Switched on Screen Recording?</b> Click Quit &amp; Reopen. Lumos closes for a moment and this guide comes back where you left off. If macOS offers to Quit &amp; Reopen instead, that works too.';
     else if (opened.accessibility && !granted('accessibility')) note = 'Drag Lumos into the Accessibility list, or switch it on if it\'s already there.';
-    else note = 'Accessibility and Screen Recording are switched on in System Settings. Lumos shows you where.';
+    else note = 'Accessibility and Screen Recording are switched on in System Settings. Lumos shows you where. After Screen Recording, Lumos quits and reopens once. That\'s expected.';
     $('p-note').innerHTML = note;
   }
 
@@ -230,10 +232,13 @@
       btn.disabled = true;
       btn.textContent = 'Reopening…';
       sound.stop(0.8);
+      $('p-note').innerHTML = '<b>Lumos is reopening.</b> It closes for a moment and comes back here in a few seconds.';
+      localStorage.setItem('ob.reopened', '1');
       try {
         await lumos.invoke('onboarding_save', { step: 'permissions' });
         await lumos.invoke('relaunch');
       } catch (e) {
+        localStorage.removeItem('ob.reopened');
         err = lumos.errText(e);
         renderPerms(false);
       }
@@ -264,6 +269,8 @@
     let saved = {};
     try { saved = await lumos.invoke('onboarding_state'); } catch (_) {}
     // Reopened for Screen Recording (or closed half-way): continue where it was.
+    reopened = localStorage.getItem('ob.reopened') === '1';
+    localStorage.removeItem('ob.reopened');
     const resume = !saved.done && STEPS.includes(saved.step) && saved.step !== 'welcome' ? saved.step : 'welcome';
     if (resume === 'permissions') {
       try { perms = await lumos.call('permissions.status'); } catch (_) {}

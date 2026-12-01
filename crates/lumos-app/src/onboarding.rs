@@ -184,8 +184,15 @@ pub fn show_drag_tip(app: AppHandle, kind: String) -> Result<(), String> {
     if kind != "screen" && kind != "accessibility" {
         return Ok(());
     }
-    if let Some(old) = app.get_webview_window(TIP) {
-        let _ = old.destroy();
+    // The helper is a native panel. Destroying a panel made from a Tauri window throws an
+    // Objective-C exception that aborts Lumos, so it is built once, then hidden and reused.
+    if let Some(win) = app.get_webview_window(TIP) {
+        let _ = win.hide();
+        let _ = win.eval(format!("window.setKind && window.setKind({})", json!(kind)));
+        let (x, y) = tip_position(None, &app);
+        let _ = win.set_position(LogicalPosition::new(x, y));
+        track_settings(app.clone(), TIP_GEN.fetch_add(1, Ordering::SeqCst) + 1);
+        return Ok(());
     }
     let (x, y) = tip_position(None, &app);
     let win = WebviewWindowBuilder::new(&app, TIP, WebviewUrl::App(format!("dragtip.html?kind={kind}").into()))
@@ -219,8 +226,9 @@ pub fn hide_drag_tip(app: AppHandle) {
 
 fn hide_tip(app: &AppHandle) {
     TIP_GEN.fetch_add(1, Ordering::SeqCst);
+    // Hide, never destroy: see `show_drag_tip`.
     if let Some(w) = app.get_webview_window(TIP) {
-        let _ = w.destroy();
+        let _ = w.hide();
     }
 }
 
