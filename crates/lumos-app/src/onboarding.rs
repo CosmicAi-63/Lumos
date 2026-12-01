@@ -1,6 +1,6 @@
-//! First-run onboarding: the welcome window, its saved progress, the "drag Lumos into the list"
-//! helper that sits over System Settings, and quitting and reopening Lumos after Screen Recording
-//! is switched on (macOS only applies that permission to a fresh process).
+//! First-run onboarding: the welcome window, its saved progress, and the "drag Lumos into the list"
+//! helper that sits over System Settings. No restart is needed after Screen Recording is switched on:
+//! all capture runs in a helper process that Lumos starts fresh, and a fresh process sees the grant.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,7 +43,7 @@ pub fn maybe_show(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         if saved["step"].is_null() {
             let perms = state.engine.call_as(&state.me, "permissions.status", Value::Null).await.unwrap_or(Value::Null);
-            if perms["screen"] == "granted" && perms["accessibility"] == "granted" {
+            if perms["screen"] == "granted" {
                 write_state(&state.paths.home, &json!({ "step": "finish", "done": true }));
                 return;
             }
@@ -86,12 +86,20 @@ fn close(app: &AppHandle) {
         let _ = w.destroy();
     }
     let _ = app.set_activation_policy(ActivationPolicy::Accessory);
+    // The face bubble was held back while the guide was open; let the toolbar show it now.
+    crate::windows_changed(app);
+}
+
+/// True while the guide is open. The camera bubble stays hidden until it is closed.
+pub fn is_open(app: &AppHandle) -> bool {
+    app.get_webview_window(WINDOW).is_some()
 }
 
 /// Closing the window early keeps the step reached, and Lumos returns to the menu bar.
 pub fn on_closed(app: &AppHandle) {
     hide_tip(app);
     let _ = app.set_activation_policy(ActivationPolicy::Accessory);
+    crate::windows_changed(app);
 }
 
 #[tauri::command]
@@ -122,46 +130,6 @@ pub fn onboarding_finish(app: AppHandle, state: State<'_, Arc<App>>, open_menu: 
     }
 }
 
-/// Quit, then start Lumos again once this process is gone. Screen Recording needs it.
-#[tauri::command]
-pub async fn relaunch(app: AppHandle, state: State<'_, Arc<App>>) -> Result<(), String> {
-    let status = state.engine.call_as(&state.me, "recording.status", Value::Null).await.unwrap_or(Value::Null);
-    if !matches!(status["state"].as_str(), None | Some("idle") | Some("failed")) {
-        return Err("Stop the recording first.".into());
-    }
-    let target = bundle_or_exe().ok_or("Lumos can't find itself to reopen.")?;
-    let script = r#"
-pid=$1; target=$2; home=$3
-i=0
-while kill -0 "$pid" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
-case "$target" in
-  *.app) if [ -n "$home" ]; then open -n --env LUMOS_HOME="$home" "$target"; else open "$target"; fi ;;
-  *) "$target" >/dev/null 2>&1 & ;;
-esac
-"#;
-    let mut cmd = std::process::Command::new("/bin/sh");
-    cmd.arg("-c")
-        .arg(script)
-        .arg("lumos-relaunch")
-        .arg(std::process::id().to_string())
-        .arg(&target)
-        // A copy started with its own data folder (LUMOS_HOME) reopens with the same one.
-        .arg(std::env::var("LUMOS_HOME").unwrap_or_default())
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    {
-        use std::os::unix::process::CommandExt;
-        // Its own process group, so it outlives Lumos quitting.
-        cmd.process_group(0);
-    }
-    cmd.spawn().map_err(|e| format!("Couldn't reopen Lumos: {e}"))?;
-    state.quitting.store(true, Ordering::SeqCst);
-    state.shutdown().await;
-    app.exit(0);
-    Ok(())
-}
-
 fn bundle_or_exe() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     Some(exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf).unwrap_or(exe))
@@ -172,7 +140,6 @@ fn bundle_or_exe() -> Option<PathBuf> {
 pub fn show_drag_tip(app: AppHandle, kind: String) -> Result<(), String> {
     let pane = match kind.as_str() {
         "screen" => "Privacy_ScreenCapture",
-        "accessibility" => "Privacy_Accessibility",
         "camera" => "Privacy_Camera",
         "microphone" => "Privacy_Microphone",
         other => return Err(format!("unknown permission '{other}'")),
@@ -181,7 +148,7 @@ pub fn show_drag_tip(app: AppHandle, kind: String) -> Result<(), String> {
         .arg(format!("x-apple.systempreferences:com.apple.preference.security?{pane}"))
         .spawn()
         .map_err(|e| e.to_string())?;
-    if kind != "screen" && kind != "accessibility" {
+    if kind != "screen" {
         return Ok(());
     }
     // The helper is a native panel. Destroying a panel made from a Tauri window throws an
@@ -222,6 +189,28 @@ pub fn show_drag_tip(app: AppHandle, kind: String) -> Result<(), String> {
 #[tauri::command]
 pub fn hide_drag_tip(app: AppHandle) {
     hide_tip(&app);
+}
+
+/// Screen Recording was just switched on: the helper card says so and offers the way back.
+#[tauri::command]
+pub fn drag_tip_done(app: AppHandle) {
+    if let Some(w) = app.get_webview_window(TIP) {
+        let _ = w.eval("window.setDone && window.setDone()");
+    }
+}
+
+/// The helper card's "Back to Lumos": put it away and bring the guide forward.
+#[tauri::command]
+pub fn back_to_guide(app: AppHandle) {
+    hide_tip(&app);
+    bring_guide_forward(&app);
+}
+
+fn bring_guide_forward(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
 }
 
 fn hide_tip(app: &AppHandle) {
@@ -265,7 +254,9 @@ fn track_settings(app: AppHandle, generation: u64) {
                         if !seen {
                             let _ = win.show();
                         } else {
+                            // System Settings closed: back to the guide.
                             hide_tip(&app);
+                            bring_guide_forward(&app);
                         }
                         return;
                     }

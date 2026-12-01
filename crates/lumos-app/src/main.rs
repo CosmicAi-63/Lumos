@@ -118,6 +118,10 @@ async fn call(state: State<'_, Arc<App>>, method: String, params: Option<Value>)
 
 #[tauri::command]
 fn show_window(app: AppHandle, label: String) -> Result<(), String> {
+    // No camera bubble (and so no camera light) until the welcome guide is finished.
+    if label == "bubble" && onboarding::is_open(&app) {
+        return Err("the welcome guide is open".into());
+    }
     let w = app.get_webview_window(&label).ok_or_else(|| format!("no window '{label}'"))?;
     w.show().map_err(|e| e.to_string())?;
     if label == "main" || label == "menu" || label == "notes" || label == "onboarding" {
@@ -548,7 +552,7 @@ fn main() {
     let built = builder
         .manage(app_state.clone())
         .invoke_handler(tauri::generate_handler![call, show_window, is_window_visible, pointer_state, get_window_frame, set_window_frame, set_glass, hide_window, set_window_size, pick_area, set_draw_mode, pick_folder, pick_files, open_privacy_pane, check_update, install_update, open_link, quit,
-            onboarding::onboarding_state, onboarding::onboarding_save, onboarding::onboarding_finish, onboarding::relaunch,
+            onboarding::onboarding_state, onboarding::onboarding_save, onboarding::onboarding_finish, onboarding::drag_tip_done, onboarding::back_to_guide,
             onboarding::show_drag_tip, onboarding::hide_drag_tip, onboarding::start_app_drag])
         .setup(move |app| {
             // Lumos lives in the menu bar: no Dock icon, no Dock bounce.

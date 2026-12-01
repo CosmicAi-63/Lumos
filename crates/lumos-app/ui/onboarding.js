@@ -1,8 +1,8 @@
 // First-run onboarding: welcome → permissions → finish. Progress is saved by the app (onboarding.json),
-// so quitting and reopening for Screen Recording comes back to the permissions step.
+// so closing the window half-way comes back to the same step.
 //
 // Camera and microphone: "Allow" shows macOS's own dialog (engine tool permissions.request).
-// Accessibility and Screen Recording have no dialog that grants them: "Open Settings" opens the right
+// Screen Recording has no dialog that grants it: "Open Settings" opens the right
 // System Settings list and floats a helper over it to drag Lumos in (dragtip.html).
 (() => {
   const { lumos } = window;
@@ -16,20 +16,17 @@
       icon: svg('<path d="M15 10l5-3v10l-5-3"/><rect x="3" y="6" width="12" height="12" rx="2.5"/>') },
     { k: 'microphone', name: 'Microphone', why: 'Records your voice.', req: false,
       icon: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/>') },
-    { k: 'accessibility', name: 'Accessibility', why: 'Lets Lumos follow your clicks and keys while you record.', req: true,
-      icon: svg('<circle cx="12" cy="4.5" r="1.6"/><path d="M5 8.5l7 1.5 7-1.5"/><path d="M12 10v4.5l-3 6"/><path d="M12 14.5l3 6"/>') },
-    { k: 'screen', name: 'Screen & System Audio Recording', why: 'Records your screen and the sound your Mac plays. Lumos quits and reopens once after you switch it on.', req: true,
+    { k: 'screen', name: 'Screen & System Audio Recording', why: 'Records your screen and the sound your Mac plays.', req: true,
       icon: svg('<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8.5 20h7"/><path d="M12 16.5V20"/>') },
   ];
   const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
   let step = null;
   let perms = {};
-  const opened = { screen: false, accessibility: false };   // "Open Settings" was clicked
+  const opened = { screen: false };   // "Open Settings" was clicked
   const asking = {};                                         // a macOS dialog is up for this one
   let pollTimer = null;
   let err = '';
-  let reopened = false;   // just came back from Quit & Reopen
 
   // ---------- ambient sound: a soft generated pad, no audio files ----------
   // Ambient pad loudness and timing, in seconds: swell in, stay a while, fade out for good.
@@ -145,7 +142,7 @@
 
   // ---------- permissions ----------
   const granted = (k) => perms[k] === 'granted';
-  const requiredDone = () => granted('screen') && granted('accessibility');
+  const requiredDone = () => granted('screen');
 
   function control(r) {
     if (granted(r.k)) return `<span class="allowed">${CHECK}Allowed</span>`;
@@ -153,10 +150,6 @@
       if (asking[r.k]) return '<button class="row-btn plain" type="button" disabled>Waiting…</button>';
       if (perms[r.k] === 'notRequested' || !perms[r.k]) return `<button class="row-btn primary" type="button" data-act="ask" data-k="${r.k}">Allow</button>`;
       return `<button class="row-btn plain" type="button" data-act="settings" data-k="${r.k}">Open Settings</button>`;
-    }
-    if (r.k === 'screen' && opened.screen) {
-      return `<button class="row-btn plain" type="button" data-act="settings" data-k="screen">Settings</button>
-        <button class="row-btn primary" type="button" data-act="relaunch">Quit &amp; Reopen</button>`;
     }
     return `<button class="row-btn ${opened[r.k] ? 'plain' : 'primary'}" type="button" data-act="settings" data-k="${r.k}">Open Settings</button>`;
   }
@@ -193,10 +186,8 @@
     let note = '';
     if (err) note = esc(err);
     else if (requiredDone()) note = granted('camera') && granted('microphone') ? 'Everything is on.' : 'Camera and microphone are optional. You can allow them later from the menu.';
-    else if (reopened && granted('screen')) note = '<b>Welcome back.</b> Lumos reopened and Screen Recording is on.';
-    else if (opened.screen && !granted('screen')) note = '<b>Switched on Screen Recording?</b> Click Quit &amp; Reopen. Lumos closes for a moment and this guide comes back where you left off. If macOS offers to Quit &amp; Reopen instead, that works too.';
-    else if (opened.accessibility && !granted('accessibility')) note = 'Drag Lumos into the Accessibility list, or switch it on if it\'s already there.';
-    else note = 'Accessibility and Screen Recording are switched on in System Settings. Lumos shows you where. After Screen Recording, Lumos quits and reopens once. That\'s expected.';
+    else if (opened.screen && !granted('screen')) note = 'Drag Lumos into the list in System Settings and switch it on. This page updates by itself.';
+    else note = 'Screen Recording is switched on in System Settings. Lumos shows you where.';
     $('p-note').innerHTML = note;
   }
 
@@ -206,11 +197,10 @@
     const before = { ...perms };
     perms = p;
     // Just switched on in System Settings: put the helper away and come back here.
-    const flipped = ['accessibility', 'screen'].some((k) => p[k] === 'granted' && before[k] && before[k] !== 'granted');
-    if (flipped) {
-      lumos.invoke('hide_drag_tip').catch(() => {});
-      lumos.invoke('show_window', { label: 'onboarding' }).catch(() => {});
-    }
+    const flipped = p.screen === 'granted' && before.screen && before.screen !== 'granted';
+    // Just switched on: the helper card says so and offers the way back. The guide stays put, so it
+    // doesn't cover macOS's own message in System Settings.
+    if (flipped) lumos.invoke('drag_tip_done').catch(() => {});
     if (step === 'permissions') renderPerms(false);
   }
 
@@ -228,20 +218,6 @@
       if (k in opened) opened[k] = true;
       try { await lumos.invoke('show_drag_tip', { kind: k }); } catch (e) { err = lumos.errText(e); }
       renderPerms(false);
-    } else if (what === 'relaunch') {
-      btn.disabled = true;
-      btn.textContent = 'Reopening…';
-      sound.stop(0.8);
-      $('p-note').innerHTML = '<b>Lumos is reopening.</b> It closes for a moment and comes back here in a few seconds.';
-      localStorage.setItem('ob.reopened', '1');
-      try {
-        await lumos.invoke('onboarding_save', { step: 'permissions' });
-        await lumos.invoke('relaunch');
-      } catch (e) {
-        localStorage.removeItem('ob.reopened');
-        err = lumos.errText(e);
-        renderPerms(false);
-      }
     }
   }
 
@@ -253,7 +229,13 @@
     const btn = e.target.closest('button[data-act]');
     if (btn && !btn.disabled) act(btn);
   });
-  $('continue').addEventListener('click', () => { if (requiredDone()) go('finish'); });
+  $('continue').addEventListener('click', () => {
+    if (!requiredDone()) return;
+    go('finish');
+    // The first look at the screen brings up macOS's one-time "record directly" question here, in the
+    // guide, instead of in the middle of the first recording.
+    lumos.call('sources.windows').catch(() => {});
+  });
   $('record').addEventListener('click', () => { sound.stop(0.5); lumos.invoke('onboarding_finish', { openMenu: true }); });
   $('done').addEventListener('click', () => { sound.stop(0.5); lumos.invoke('onboarding_finish', { openMenu: false }); });
   addEventListener('focus', () => { if (step === 'permissions') poll(); });
@@ -268,9 +250,7 @@
   (async () => {
     let saved = {};
     try { saved = await lumos.invoke('onboarding_state'); } catch (_) {}
-    // Reopened for Screen Recording (or closed half-way): continue where it was.
-    reopened = localStorage.getItem('ob.reopened') === '1';
-    localStorage.removeItem('ob.reopened');
+    // Closed half-way: continue where it was.
     const resume = !saved.done && STEPS.includes(saved.step) && saved.step !== 'welcome' ? saved.step : 'welcome';
     if (resume === 'permissions') {
       try { perms = await lumos.call('permissions.status'); } catch (_) {}

@@ -236,12 +236,23 @@ impl CaptureBackend for MacBackend {
     }
 
     async fn permissions(&self) -> PermissionStatus {
+        // Screen Recording is read in the helper: a new process sees a grant at once, while this
+        // long-running one keeps its first answer until Lumos restarts. The helper does all capture.
         // SAFETY: plain C call with no arguments.
-        let screen = if unsafe { CGPreflightScreenCaptureAccess() } { PermissionState::Granted } else { PermissionState::Denied };
-        let (camera, microphone) = match once(json!({ "cmd": "permissions" })).await {
-            Ok(v) => (perm(&v["camera"]), perm(&v["microphone"])),
-            Err(_) => (PermissionState::Unknown, PermissionState::Unknown),
+        let here = if unsafe { CGPreflightScreenCaptureAccess() } { PermissionState::Granted } else { PermissionState::Denied };
+        let (screen, camera, microphone) = match once(json!({ "cmd": "permissions" })).await {
+            Ok(v) => {
+                let screen = match perm(&v["screen"]) {
+                    PermissionState::Unknown => here,
+                    s => s,
+                };
+                (screen, perm(&v["camera"]), perm(&v["microphone"]))
+            }
+            Err(_) => (here, PermissionState::Unknown, PermissionState::Unknown),
         };
+        if std::env::var_os("LUMOS_DEBUG_PERMISSIONS").is_some() {
+            eprintln!("screen recording: this process {here:?}, helper {screen:?}");
+        }
         // SAFETY: plain C call with no arguments. It answers for the process hosting the engine.
         let accessibility = if unsafe { AXIsProcessTrusted() } { PermissionState::Granted } else { PermissionState::Denied };
         PermissionStatus { screen, camera, microphone, accessibility }
@@ -306,12 +317,7 @@ impl CaptureBackend for MacBackend {
     }
 
     async fn windows(&self) -> ToolResult<Vec<WindowInfo>> {
-        // Listing windows without Screen Recording makes macOS show its permission prompt. Only the
-        // onboarding (or starting a recording) should ask, so report the missing permission instead.
-        // SAFETY: plain C call with no arguments; it never shows a prompt.
-        if !unsafe { CGPreflightScreenCaptureAccess() } {
-            return Err(ToolError::new(ErrorCode::PermissionDenied, "Screen Recording is not allowed yet"));
-        }
+        // The helper checks Screen Recording first and reports it missing rather than prompting.
         let reply = once(json!({ "cmd": "windows" })).await?;
         Ok(reply["windows"]
             .as_array()

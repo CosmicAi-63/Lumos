@@ -130,3 +130,6 @@ h1 { margin: 0; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; font
   .step.active *, .step.active .perm { animation-duration: 1ms !important; animation-delay: 0ms !important; }
   .step[data-step="finish"].active .menubar-hint { opacity: 1; }
 }
+
+.fine { margin: 22px auto 0; max-width: 400px; color: var(--muted); font-size: 12.5px; line-height: 1.45; text-align: center; }
+.step[data-step="finish"].active .fine { animation: rise-in 700ms var(--ease-smooth-out) 1100ms both; }

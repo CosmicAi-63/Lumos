@@ -352,6 +352,10 @@ func devices() -> [String: Any] {
 
 /// Normal, visible windows of other apps. Needs Screen Recording permission.
 func windows() async throws -> [String: Any] {
+    // Listing windows without the permission makes macOS show its prompt; only onboarding should ask.
+    guard CGPreflightScreenCaptureAccess() else {
+        throw Fail(code: "PERMISSION_DENIED", message: "Screen Recording is not allowed yet")
+    }
     let content: SCShareableContent
     do {
         content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
