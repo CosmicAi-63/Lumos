@@ -30,6 +30,7 @@
     clearTimeout(timers.perm);
     if (!allowed.camera || !allowed.microphone) timers.perm = setTimeout(refreshAllowed, ++permTries < 120 ? 5000 : 30000);
   }
+  let restarting = false;    // Restart discards then starts again: keep the notes up through it
   let pinned = false;        // idle toolbar requested by opening the popover or the notes
   let wins = { menu: false, notes: false, mainFocused: false };
 
@@ -308,9 +309,13 @@
     async 'confirm-yes'() {
       const what = confirming;
       confirming = null;
-      await lumos.call('recording.cancel', { confirm: true });
-      // Start again with the same source, camera and mic the menu last used.
-      if (what === 'restart') await lumos.call('recording.start', await startParams());
+      // A restart keeps the speaker notes up; a plain discard ends the recording and hides them.
+      restarting = what === 'restart';
+      try {
+        await lumos.call('recording.cancel', { confirm: true });
+        // Start again with the same source, camera and mic the menu last used.
+        if (what === 'restart') await lumos.call('recording.start', await startParams());
+      } catch (e) { restarting = false; throw e; }
     },
     dismiss() { saved = null; note = null; render(); },
     // Same source, camera and mic the popover last used; with none yet, the Settings defaults.
@@ -339,7 +344,13 @@
         if (ev.data.state === 'countdown') {
           lumos.call('settings.get', { path: 'recording.countdownSeconds' }).then((secs) => { countdownEnd = Date.now() + (Number(secs) || 0) * 1000; tickCountdown(); }).catch(() => {});
         }
-        if (ev.data.state === 'preparing') { saved = null; note = null; }
+        if (ev.data.state === 'preparing') { saved = null; note = null; restarting = false; }
+        // The speaker notes stay up through every Space and full-screen app until the recording is
+        // done (stopped, discarded or failed) or you close them yourself.
+        if ((st.state === 'recording' || st.state === 'paused') && ['stopping', 'discarding', 'failed'].includes(ev.data.state)
+            && !(ev.data.state === 'discarding' && restarting) && wins.notes) {
+          lumos.invoke('hide_window', { label: 'notes' }).catch(() => {});
+        }
         st = ev.data; render(); break;
       case 'recorder.tick': {
         st.elapsedUs = ev.data.elapsedUs;

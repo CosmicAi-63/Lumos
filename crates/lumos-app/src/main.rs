@@ -134,11 +134,11 @@ fn show_window(app: AppHandle, label: String) -> Result<(), String> {
     }
     let w = app.get_webview_window(&label).ok_or_else(|| format!("no window '{label}'"))?;
     w.show().map_err(|e| e.to_string())?;
-    if label == "main" || label == "menu" || label == "notes" || label == "onboarding" {
+    if label == "notes" {
+        focus_notes(&app);
+        let _ = app.emit_to("notes", "window-shown", ());
+    } else if label == "main" || label == "menu" || label == "onboarding" {
         w.set_focus().map_err(|e| e.to_string())?;
-        if label == "notes" {
-            let _ = app.emit_to("notes", "window-shown", ());
-        }
     } else if let Some(menu) = app.get_webview_window("menu") {
         // Showing the bubble or toolbar must not pull focus away from an open popover.
         if menu.is_visible().unwrap_or(false) {
@@ -150,6 +150,29 @@ fn show_window(app: AppHandle, label: String) -> Result<(), String> {
     }
     windows_changed(&app);
     Ok(())
+}
+
+/// Give the notes the keyboard without activating Lumos, so you stay on the Space (or full-screen
+/// app) you are on instead of being pulled over to wherever the library window lives.
+#[cfg(target_os = "macos")]
+fn focus_notes(app: &AppHandle) {
+    use tauri_nspanel::ManagerExt;
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || match a.get_webview_panel("notes") {
+        Ok(p) => p.show_and_make_key(),
+        Err(_) => {
+            if let Some(w) = a.get_webview_window("notes") {
+                let _ = w.set_focus();
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn focus_notes(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("notes") {
+        let _ = w.set_focus();
+    }
 }
 
 #[tauri::command]
@@ -417,17 +440,36 @@ tauri_nspanel::tauri_panel! {
     })
 }
 
-/// Turn the toolbar / face bubble window into a non-activating NSPanel that joins every Space,
+// The speaker notes take typing, so their panel can become the key window. Being non-activating,
+// it takes the keyboard without bringing Lumos forward or pulling you off the Space you are on.
+#[cfg(target_os = "macos")]
+mod notes_panel {
+    tauri_nspanel::tauri_panel! {
+        panel!(NotesPanel {
+            config: {
+                can_become_key_window: true,
+                is_floating_panel: true
+            }
+        })
+    }
+}
+#[cfg(target_os = "macos")]
+use notes_panel::NotesPanel;
+
+/// Turn the toolbar / face bubble / notes window into a non-activating NSPanel that joins every Space,
 /// including another app's full-screen one. A plain NSWindow cannot do that. Main thread only.
 #[cfg(target_os = "macos")]
 fn make_overlay_panel(w: &tauri::WebviewWindow) {
     use tauri_nspanel::{CollectionBehavior, StyleMask, WebviewWindowExt};
-    match w.to_panel::<OverlayPanel>() {
+    let made = if w.label() == "notes" { w.to_panel::<NotesPanel>() } else { w.to_panel::<OverlayPanel>() };
+    match made {
         Ok(panel) => {
             // Above ordinary always-on-top windows (the drawing overlay) and full-screen app windows.
             panel.set_level(25);
             let _ = panel.add_style_mask(StyleMask::empty().nonactivating_panel().into());
             panel.set_collection_behavior(CollectionBehavior::new().full_screen_auxiliary().can_join_all_spaces().into());
+            // Stay up when another app becomes active: only Lumos itself hides these.
+            panel.set_hides_on_deactivate(false);
         }
         Err(e) => eprintln!("could not make '{}' a panel: {e:?}", w.label()),
     }
@@ -626,10 +668,8 @@ fn main() {
             for label in ["toolbar", "bubble", "notes"] {
                 if let Some(w) = app.get_webview_window(label) {
                     raise_above_overlays(&w);
-                    // The toolbar and face bubble must also float over other apps' full-screen Spaces.
-                    if label != "notes" {
-                        make_overlay_panel(&w);
-                    }
+                    // All three float over other apps' full-screen Spaces and follow you across desktops.
+                    make_overlay_panel(&w);
                 }
             }
             // The vertical toolbar starts on the left edge of the main display, vertically centered.
