@@ -306,6 +306,12 @@ impl CaptureBackend for MacBackend {
     }
 
     async fn windows(&self) -> ToolResult<Vec<WindowInfo>> {
+        // Listing windows without Screen Recording makes macOS show its permission prompt. Only the
+        // onboarding (or starting a recording) should ask, so report the missing permission instead.
+        // SAFETY: plain C call with no arguments; it never shows a prompt.
+        if !unsafe { CGPreflightScreenCaptureAccess() } {
+            return Err(ToolError::new(ErrorCode::PermissionDenied, "Screen Recording is not allowed yet"));
+        }
         let reply = once(json!({ "cmd": "windows" })).await?;
         Ok(reply["windows"]
             .as_array()
