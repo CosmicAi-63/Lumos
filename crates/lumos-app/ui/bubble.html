@@ -155,6 +155,7 @@
 
     // Position the bubble and panel inside the window, from the window's screen origin (ox, oy).
     function placeContent(ox, oy) {
+      if (scrollX || scrollY) scrollTo(0, 0);
       frame.style.left = `${C.x - size.w / 2 - ox}px`;
       frame.style.top = `${C.y - size.h / 2 - oy}px`;
       frame.style.width = `${size.w}px`;
@@ -426,14 +427,33 @@
       if (!stream && retry) startCamera();
       else if (video && video.paused) video.play().catch(() => {});    }, 3000);
 
-    lumos.on('bubble-visible', (on) => (on ? startCamera() : stopCamera()));
+    // The page lays itself out while the window is still hidden, possibly before Lumos moves the window
+    // to its starting spot. Each time the bubble appears, centre it in the window where the window
+    // really is, and keep the whole bubble on screen.
+    async function recenter() {
+      if (dragging) return;
+      cancelAnimationFrame(raf); raf = null;
+      clearTimeout(hideTimer); shown = false; panelIn = false;
+      frame.style.left = `${PAD}px`;
+      frame.style.top = `${PAD}px`;
+      C = null; size = null; panel = null;
+      nudgeWanted = true;
+      await layout();
+    }
+    // The window is sized to the bubble and panel, so the page never needs to scroll. The style panel
+    // waits just past the right edge while hidden; if the page scrolled to it, the bubble would slide
+    // out of its window and show only a sliver.
+    addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); }, { passive: true });
+    lumos.on('bubble-visible', (on) => {
+      if (on) { recenter(); startCamera(); } else stopCamera();
+    });
     lumos.onEvent((ev) => {
       if (ev.type === 'settings.changed') applySettings();
       if (ev.type === 'recorder.stateChanged') setRecording(!['idle', 'failed'].includes(ev.data.state));
     });
     refreshRecording();
     applySettings();
-    lumos.invoke('is_window_visible', { label: 'bubble' }).then((on) => { if (on) startCamera(); }).catch(() => {});
+    lumos.invoke('is_window_visible', { label: 'bubble' }).then((on) => { if (on) { recenter(); startCamera(); } }).catch(() => {});
   </script>
 </body>
 </html>
