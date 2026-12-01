@@ -131,11 +131,11 @@ pub async fn relaunch(app: AppHandle, state: State<'_, Arc<App>>) -> Result<(), 
     }
     let target = bundle_or_exe().ok_or("Lumos can't find itself to reopen.")?;
     let script = r#"
-pid=$1; target=$2
+pid=$1; target=$2; home=$3
 i=0
 while kill -0 "$pid" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
 case "$target" in
-  *.app) open "$target" ;;
+  *.app) if [ -n "$home" ]; then open -n --env LUMOS_HOME="$home" "$target"; else open "$target"; fi ;;
   *) "$target" >/dev/null 2>&1 & ;;
 esac
 "#;
@@ -145,6 +145,8 @@ esac
         .arg("lumos-relaunch")
         .arg(std::process::id().to_string())
         .arg(&target)
+        // A copy started with its own data folder (LUMOS_HOME) reopens with the same one.
+        .arg(std::env::var("LUMOS_HOME").unwrap_or_default())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
