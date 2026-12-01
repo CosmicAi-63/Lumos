@@ -477,6 +477,103 @@
   },
   {
     "cli": [
+      "permissions",
+      "request"
+    ],
+    "effect": "mutating",
+    "idempotent": false,
+    "longRunning": false,
+    "mcpName": "lumos_permissions_request",
+    "name": "permissions.request",
+    "params": {
+      "$defs": {
+        "Permission": {
+          "enum": [
+            "screen",
+            "camera",
+            "microphone",
+            "accessibility"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Ask macOS for one permission.",
+      "properties": {
+        "permission": {
+          "$ref": "#/$defs/Permission"
+        }
+      },
+      "required": [
+        "permission"
+      ],
+      "title": "PermissionRequestParams",
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "Permission": {
+          "enum": [
+            "screen",
+            "camera",
+            "microphone",
+            "accessibility"
+          ],
+          "type": "string"
+        },
+        "PermissionState": {
+          "oneOf": [
+            {
+              "enum": [
+                "granted",
+                "denied",
+                "notRequested",
+                "restricted"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "unknown",
+              "description": "The backend can't check this permission yet.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "needsRelaunch": {
+          "description": "Screen Recording only takes effect after the app quits and reopens.",
+          "type": "boolean"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission"
+        },
+        "state": {
+          "$ref": "#/$defs/PermissionState",
+          "description": "The state right after asking. Screen Recording stays `denied` until the app restarts."
+        }
+      },
+      "required": [
+        "permission",
+        "state",
+        "needsRelaunch"
+      ],
+      "title": "PermissionRequestResult",
+      "type": "object"
+    },
+    "states": null,
+    "summary": "Ask macOS for one permission. Screen Recording takes effect after Lumos reopens.",
+    "surfaces": {
+      "agent": false,
+      "agentOptIn": false,
+      "cli": true,
+      "ui": true
+    }
+  },
+  {
+    "cli": [
       "sources",
       "displays"
     ],
@@ -1212,6 +1309,11 @@
         "micEnabled": {
           "type": "boolean"
         },
+        "micMuted": {
+          "default": false,
+          "description": "The mic is recording silence (`recording.setMicMuted`).",
+          "type": "boolean"
+        },
         "pendingFinalize": {
           "description": "Finalize jobs of earlier recordings that are still being saved.",
           "items": {
@@ -1537,6 +1639,11 @@
         "micEnabled": {
           "type": "boolean"
         },
+        "micMuted": {
+          "default": false,
+          "description": "The mic is recording silence (`recording.setMicMuted`).",
+          "type": "boolean"
+        },
         "pendingFinalize": {
           "description": "Finalize jobs of earlier recordings that are still being saved.",
           "items": {
@@ -1860,6 +1967,11 @@
           ]
         },
         "micEnabled": {
+          "type": "boolean"
+        },
+        "micMuted": {
+          "default": false,
+          "description": "The mic is recording silence (`recording.setMicMuted`).",
           "type": "boolean"
         },
         "pendingFinalize": {
@@ -2316,6 +2428,11 @@
         "micEnabled": {
           "type": "boolean"
         },
+        "micMuted": {
+          "default": false,
+          "description": "The mic is recording silence (`recording.setMicMuted`).",
+          "type": "boolean"
+        },
         "pendingFinalize": {
           "description": "Finalize jobs of earlier recordings that are still being saved.",
           "items": {
@@ -2379,6 +2496,402 @@
     },
     "states": null,
     "summary": "Current recorder state, elapsed time and any jobs still saving.",
+    "surfaces": {
+      "agent": true,
+      "agentOptIn": false,
+      "cli": true,
+      "ui": true
+    }
+  },
+  {
+    "cli": [
+      "audio",
+      "monitor"
+    ],
+    "effect": "capture",
+    "idempotent": false,
+    "longRunning": false,
+    "mcpName": "lumos_audio_monitor",
+    "name": "audio.monitor",
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": {
+          "description": "Microphone to read; `None` = system default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on": {
+          "description": "True starts or renews the mic check; it stops 6 s after the last renewal. False stops it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "title": "MonitorParams",
+      "type": "object"
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "monitoring": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "monitoring"
+      ],
+      "title": "MonitorResult",
+      "type": "object"
+    },
+    "states": [
+      "idle",
+      "failed"
+    ],
+    "summary": "Mic check before recording: send audio.level events without recording. Renew every few seconds.",
+    "surfaces": {
+      "agent": false,
+      "agentOptIn": false,
+      "cli": true,
+      "ui": true
+    }
+  },
+  {
+    "cli": [
+      "record",
+      "mute"
+    ],
+    "effect": "mutating",
+    "idempotent": false,
+    "longRunning": false,
+    "mcpName": "lumos_recording_setMicMuted",
+    "name": "recording.setMicMuted",
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "muted": {
+          "description": "True records silence on the mic track until set back to false.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "muted"
+      ],
+      "title": "MicMuteParams",
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ActiveSource": {
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/CaptureSource"
+            }
+          },
+          "required": [
+            "source",
+            "name"
+          ],
+          "type": "object"
+        },
+        "CaptureSource": {
+          "description": "What to record. `displayId: \"main\"` means the main display.",
+          "oneOf": [
+            {
+              "properties": {
+                "displayId": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "display",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "displayId"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "app": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "const": "window",
+                  "type": "string"
+                },
+                "titleContains": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "windowId": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "displayId": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "area",
+                  "type": "string"
+                },
+                "rect": {
+                  "$ref": "#/$defs/Rect"
+                }
+              },
+              "required": [
+                "kind",
+                "displayId",
+                "rect"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "ClientInfo": {
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/ClientKind"
+            },
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "version"
+          ],
+          "type": "object"
+        },
+        "ClientKind": {
+          "enum": [
+            "ui",
+            "cli",
+            "mcp"
+          ],
+          "type": "string"
+        },
+        "ErrorCode": {
+          "description": "Stable error codes. The string form is the contract; see docs/01-architecture.md.",
+          "enum": [
+            "INVALID_PARAMS",
+            "INVALID_STATE",
+            "PERMISSION_DENIED",
+            "NOT_FOUND",
+            "POLICY_DENIED",
+            "ENGINE_UNAVAILABLE",
+            "DEVICE_BUSY",
+            "DISK_LOW",
+            "BACKEND_ERROR",
+            "CANCELLED",
+            "METHOD_NOT_FOUND",
+            "TIMEOUT"
+          ],
+          "type": "string"
+        },
+        "RecorderState": {
+          "description": "Recorder states. Finalize is a job, not a state: see docs/02-data-model.md.",
+          "enum": [
+            "idle",
+            "preparing",
+            "countdown",
+            "recording",
+            "paused",
+            "stopping",
+            "discarding",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "RecorderStats": {
+          "properties": {
+            "bytesWritten": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "droppedFrames": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "bytesWritten",
+            "droppedFrames"
+          ],
+          "type": "object"
+        },
+        "Rect": {
+          "properties": {
+            "h": {
+              "format": "double",
+              "type": "number"
+            },
+            "w": {
+              "format": "double",
+              "type": "number"
+            },
+            "x": {
+              "format": "double",
+              "type": "number"
+            },
+            "y": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ],
+          "type": "object"
+        },
+        "ToolError": {
+          "description": "Error returned by every tool.",
+          "properties": {
+            "code": {
+              "$ref": "#/$defs/ErrorCode"
+            },
+            "data": true,
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "cameraEnabled": {
+          "type": "boolean"
+        },
+        "elapsedUs": {
+          "description": "Recorded time so far, paused time excluded.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "lastError": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "micEnabled": {
+          "type": "boolean"
+        },
+        "micMuted": {
+          "default": false,
+          "description": "The mic is recording silence (`recording.setMicMuted`).",
+          "type": "boolean"
+        },
+        "pendingFinalize": {
+          "description": "Finalize jobs of earlier recordings that are still being saved.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "recordingId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "segmentIndex": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActiveSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClientInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/RecorderState"
+        },
+        "stats": {
+          "$ref": "#/$defs/RecorderStats"
+        },
+        "systemAudio": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state",
+        "elapsedUs",
+        "segmentIndex",
+        "cameraEnabled",
+        "micEnabled",
+        "systemAudio",
+        "stats",
+        "pendingFinalize"
+      ],
+      "title": "RecorderStatus",
+      "type": "object"
+    },
+    "states": [
+      "recording",
+      "paused"
+    ],
+    "summary": "Mute or unmute the microphone. Muted time is recorded as silence.",
     "surfaces": {
       "agent": true,
       "agentOptIn": false,

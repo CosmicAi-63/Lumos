@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Welcome to Lumos</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="onboarding.css">
+</head>
+<body class="ob">
+  <div class="ob-titlebar" data-tauri-drag-region></div>
+  <button class="sound" id="sound" type="button" aria-pressed="true" aria-label="Background sound">
+    <svg class="on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+    <svg class="off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m16 9 5 6"/><path d="m21 9-5 6"/></svg>
+  </button>
+
+  <div class="bloom" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
+
+  <main class="stage">
+    <!-- 1. Welcome -->
+    <section class="step" data-step="welcome" aria-labelledby="w-title">
+      <div class="welcome">
+        <div class="hero-icon"><img src="lumos-icon.png" alt="" width="112" height="112"></div>
+        <h1 id="w-title">Record your screen.<br>Keep it yours.</h1>
+        <p class="lede">Lumos records your screen, camera and voice to a video on this Mac. Nothing is uploaded, and there's no account.</p>
+        <button class="cta" id="start" type="button">Get started</button>
+      </div>
+    </section>
+
+    <!-- 2. Permissions -->
+    <section class="step" data-step="permissions" aria-labelledby="p-title">
+      <header class="p-head">
+        <img src="lumos-icon.png" alt="" width="44" height="44">
+        <div>
+          <h2 id="p-title">Give Lumos access</h2>
+          <p>macOS asks once for each. Lumos only records when you press record.</p>
+        </div>
+      </header>
+      <ul class="perms" id="perms"></ul>
+      <footer class="p-foot">
+        <p class="p-note" id="p-note" aria-live="polite"></p>
+        <button class="cta small" id="continue" type="button" disabled>Continue</button>
+      </footer>
+    </section>
+
+    <!-- 3. Finish -->
+    <section class="step" data-step="finish" aria-labelledby="f-title">
+      <div class="finish">
+        <div class="menubar-hint" aria-hidden="true">
+          <svg width="120" height="80" viewBox="0 0 120 80" fill="none"><path class="arc" d="M8 74C40 70 84 52 104 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="4 7"/><path class="tip" d="M94 18l10-6 2 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="done-mark" aria-hidden="true">
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path class="check" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        </div>
+        <h1 id="f-title">You're all set.</h1>
+        <p class="lede">Lumos lives in your menu bar, up in the top-right corner. Click its icon whenever you want to record.</p>
+        <div class="f-actions">
+          <button class="cta" id="record" type="button">Record your first video</button>
+          <button class="ghost" id="done" type="button">Done</button>
+        </div>
+        <p class="fine">If macOS asks whether Lumos may record your screen directly, click <b>Allow</b>.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="dots" aria-label="Progress"><i></i><i></i><i></i></nav>
+
+  <script src="lumos.js"></script>
+  <script src="onboarding.js"></script>
+</body>
+</html>

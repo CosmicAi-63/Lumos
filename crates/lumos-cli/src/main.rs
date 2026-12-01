@@ -216,6 +216,8 @@ enum SourcesCmd {
 enum PermissionsCmd {
     /// Permission states.
     Status,
+    /// Ask macOS for a permission: screen, camera, microphone or accessibility.
+    Request { permission: String },
 }
 
 #[derive(Subcommand)]
@@ -418,6 +420,7 @@ fn plan(cmd: Cmd) -> ToolResult<Plan> {
             SourcesCmd::Mics => Tool("sources.microphones", e()),
         },
         Cmd::Permissions(PermissionsCmd::Status) => Tool("permissions.status", e()),
+        Cmd::Permissions(PermissionsCmd::Request { permission }) => Tool("permissions.request", json!({ "permission": permission })),
         Cmd::Doctor => Tool("system.health", e()),
         Cmd::Engine(EngineCmd::Info) => Tool("system.info", e()),
         Cmd::Engine(EngineCmd::Stop) => Plan::StopEngine,

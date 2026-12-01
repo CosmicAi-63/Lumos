@@ -421,12 +421,14 @@
     ]);
     const dev = (list) => [['', 'System default'], ...list.map((d) => [d.id, d.name])];
     const mcp = JSON.stringify({ mcpServers: { lumos: { command: 'lumos', args: ['mcp'] } } }, null, 2);
-    const perms = Object.entries(health.permissions || {}).map(([k, v]) => {
-      const fix = v === 'granted' || k === 'accessibility' ? '' : `<button class="btn small" data-act="open-pane" data-kind="${esc(k)}">Open settings</button>`;
+    // Accessibility isn't used by any feature yet, so it isn't listed.
+    const shownPerms = Object.entries(health.permissions || {}).filter(([k]) => k !== 'accessibility');
+    const perms = shownPerms.map(([k, v]) => {
+      const fix = v === 'granted' ? '' : `<button class="btn small" data-act="open-pane" data-kind="${esc(k)}">Open settings</button>`;
       return `<div class="set-row"><div class="set-label"><span>${esc(k[0].toUpperCase() + k.slice(1))}</span></div><div class="set-control"><span class="status-pill ${v === 'granted' ? 'ok' : ''}">${esc(v)}</span>${fix}</div></div>`;
     }).join('');
-    const paneHint = Object.values(health.permissions || {}).some((v) => v !== 'granted')
-      ? '<p class="hint note-below">Open settings shows Lumos in Finder. Drag it into the list, or press +, and it turns on. Then restart Lumos.</p>' : '';
+    const paneHint = shownPerms.some(([, v]) => v !== 'granted')
+      ? '<p class="hint note-below">Open settings shows Lumos in Finder. Drag it into the list, or press +, and it turns on.</p>' : '';
     const problems = health.problems.length
       ? health.problems.map((p) => `<div class="set-row"><div class="set-label"><span>${esc(p.message)}</span><span class="hint">${esc(p.code)} · Fix: ${esc(p.fix)}</span></div></div>`).join('')
       : '<div class="set-row"><div class="set-label"><span>No problems found</span></div></div>';

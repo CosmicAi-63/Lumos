@@ -14,6 +14,22 @@
   let countdownEnd = 0;
   let timers = {};
   let shown = { toolbar: null, bubble: null };
+  // Camera and microphone access as macOS reports it. The face bubble and the mic check only run once
+  // access is granted, so opening Lumos never shows a permission prompt; the onboarding asks.
+  let allowed = { camera: false, microphone: false };
+  let permTries = 0;
+  async function refreshAllowed() {
+    let p = null;
+    try { p = await lumos.call('permissions.status'); } catch (_) {}
+    if (p) {
+      const next = { camera: p.camera === 'granted', microphone: p.microphone === 'granted' };
+      const changed = next.camera !== allowed.camera || next.microphone !== allowed.microphone;
+      allowed = next;
+      if (changed) render();
+    }
+    clearTimeout(timers.perm);
+    if (!allowed.camera || !allowed.microphone) timers.perm = setTimeout(refreshAllowed, ++permTries < 120 ? 5000 : 30000);
+  }
   let pinned = false;        // idle toolbar requested by opening the popover or the notes
   let wins = { menu: false, notes: false, mainFocused: false };
 
@@ -229,8 +245,8 @@
     // The camera bubble stays up on every desktop until the camera is turned off or Lumos quits.
     // It only steps aside while the library or settings window is open (never while recording).
     // A recording whose camera is off (its chosen camera wasn't connected) hides it, so it isn't recorded.
-    setVisible('bubble', camOn() && (idle ? !wins.mainVisible : st.cameraEnabled !== false));
-    syncMicCheck(shown.toolbar && checking && mic.isConnected && nextMicOn());
+    setVisible('bubble', allowed.camera && camOn() && (idle ? !wins.mainVisible : st.cameraEnabled !== false));
+    syncMicCheck(allowed.microphone && shown.toolbar && checking && mic.isConnected && nextMicOn());
     // Keep checking while a save runs, in case an event was missed.
     clearTimeout(timers.poll);
     if (saving) timers.poll = setTimeout(refreshStatus, 2000);
@@ -357,6 +373,8 @@
   }
 
   lumos.on('draw-exit', () => setDraw(false));
+  // The popover tour's last step points at the toolbar.
+  lumos.on('tour-toolbar', (on) => pill.classList.toggle('tour-glow', !!on));
   // The popover changed the camera or mic: show or hide the bubble, follow the mic switch, and
   // restart the mic check on a newly picked mic.
   addEventListener('storage', (e) => {
@@ -371,6 +389,7 @@
     if (typeof w.toolbar === 'boolean') shown.toolbar = w.toolbar;
     wins = w;
     render();
+    if (!allowed.camera || !allowed.microphone) refreshAllowed();
   });
   // After clicking a toolbar button the toolbar has focus, so Cmd+Z lands here: pass it to the overlay.
   addEventListener('keydown', (e) => {
@@ -392,4 +411,5 @@
 
   render();
   refreshStatus();
+  refreshAllowed();
 })();

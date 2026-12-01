@@ -9,7 +9,9 @@
     "menu",
     "area",
     "draw",
-    "notes"
+    "notes",
+    "onboarding",
+    "dragtip"
   ],
   "permissions": [
     "core:default",

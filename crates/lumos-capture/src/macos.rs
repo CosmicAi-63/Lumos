@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lumos_model::manifest::TrackKind;
-use lumos_model::sources::{CaptureSource, Device, Display, PermissionState, PermissionStatus, Rect, WindowInfo};
+use lumos_model::sources::{CaptureSource, Device, Display, Permission, PermissionState, PermissionStatus, Rect, WindowInfo};
 use lumos_model::{ErrorCode, ToolError, ToolResult};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -52,6 +52,53 @@ unsafe extern "C" {
     fn CGDisplayModeRelease(mode: *mut c_void);
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    static kCFBooleanTrue: *const c_void;
+    static kCFTypeDictionaryKeyCallBacks: c_void;
+    static kCFTypeDictionaryValueCallBacks: c_void;
+    fn CFStringCreateWithCString(alloc: *const c_void, s: *const std::ffi::c_char, encoding: u32) -> *const c_void;
+    fn CFDictionaryCreate(
+        alloc: *const c_void,
+        keys: *const *const c_void,
+        values: *const *const c_void,
+        count: isize,
+        key_callbacks: *const c_void,
+        value_callbacks: *const c_void,
+    ) -> *const c_void;
+    fn CFRelease(cf: *const c_void);
+}
+
+/// Show macOS's "Lumos would like to control this computer" prompt, which also adds Lumos (switched off)
+/// to the Accessibility list. Returns whether it is already trusted.
+fn prompt_accessibility() -> bool {
+    const UTF8: u32 = 0x0800_0100;
+    // SAFETY: CoreFoundation calls with valid arguments; both objects we create are released below.
+    unsafe {
+        let key = CFStringCreateWithCString(std::ptr::null(), c"AXTrustedCheckOptionPrompt".as_ptr(), UTF8);
+        let keys = [key];
+        let values = [kCFBooleanTrue];
+        let opts = CFDictionaryCreate(
+            std::ptr::null(),
+            keys.as_ptr(),
+            values.as_ptr(),
+            1,
+            &raw const kCFTypeDictionaryKeyCallBacks,
+            &raw const kCFTypeDictionaryValueCallBacks,
+        );
+        let trusted = AXIsProcessTrustedWithOptions(opts);
+        CFRelease(opts);
+        CFRelease(key);
+        trusted
+    }
 }
 
 /// Longest a single helper call may take (a segment's writers finishing).
@@ -189,18 +236,47 @@ impl CaptureBackend for MacBackend {
     }
 
     async fn permissions(&self) -> PermissionStatus {
+        // Screen Recording is read in the helper: a new process sees a grant at once, while this
+        // long-running one keeps its first answer until Lumos restarts. The helper does all capture.
         // SAFETY: plain C call with no arguments.
-        let screen = if unsafe { CGPreflightScreenCaptureAccess() } { PermissionState::Granted } else { PermissionState::Denied };
-        let (camera, microphone) = match once(json!({ "cmd": "permissions" })).await {
-            Ok(v) => (perm(&v["camera"]), perm(&v["microphone"])),
-            Err(_) => (PermissionState::Unknown, PermissionState::Unknown),
+        let here = if unsafe { CGPreflightScreenCaptureAccess() } { PermissionState::Granted } else { PermissionState::Denied };
+        let (screen, camera, microphone) = match once(json!({ "cmd": "permissions" })).await {
+            Ok(v) => {
+                let screen = match perm(&v["screen"]) {
+                    PermissionState::Unknown => here,
+                    s => s,
+                };
+                (screen, perm(&v["camera"]), perm(&v["microphone"]))
+            }
+            Err(_) => (here, PermissionState::Unknown, PermissionState::Unknown),
         };
-        PermissionStatus { screen, camera, microphone, accessibility: PermissionState::Unknown }
+        if std::env::var_os("LUMOS_DEBUG_PERMISSIONS").is_some() {
+            eprintln!("screen recording: this process {here:?}, helper {screen:?}");
+        }
+        // SAFETY: plain C call with no arguments. It answers for the process hosting the engine.
+        let accessibility = if unsafe { AXIsProcessTrusted() } { PermissionState::Granted } else { PermissionState::Denied };
+        PermissionStatus { screen, camera, microphone, accessibility }
     }
 
     async fn request_screen_access(&self) {
         // SAFETY: plain C call with no arguments. It returns at once; the dialog is shown by macOS.
         let _ = unsafe { CGRequestScreenCaptureAccess() };
+    }
+
+    async fn request_permission(&self, permission: Permission) {
+        match permission {
+            Permission::Screen => self.request_screen_access().await,
+            Permission::Accessibility => {
+                prompt_accessibility();
+            }
+            // The helper waits for the answer to macOS's dialog (or times out; the state is read again after).
+            Permission::Camera => {
+                let _ = once(json!({ "cmd": "request", "media": "camera" })).await;
+            }
+            Permission::Microphone => {
+                let _ = once(json!({ "cmd": "request", "media": "microphone" })).await;
+            }
+        }
     }
 
     async fn displays(&self) -> ToolResult<Vec<Display>> {
@@ -241,6 +317,7 @@ impl CaptureBackend for MacBackend {
     }
 
     async fn windows(&self) -> ToolResult<Vec<WindowInfo>> {
+        // The helper checks Screen Recording first and reports it missing rather than prompting.
         let reply = once(json!({ "cmd": "windows" })).await?;
         Ok(reply["windows"]
             .as_array()

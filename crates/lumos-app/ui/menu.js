@@ -211,7 +211,7 @@
     let html = '';
     if (upd && upd.failed) html += `<div class="note err" role="alert">The last update didn't install. ${esc(upd.failed)}</div>`;
     if (upd && upd.available) {
-      html += `<div class="update"><span class="upd-text"><b>Update available</b><span class="upd-sub">Lumos ${esc(upd.latest)} · you have ${esc(upd.current)}</span></span>
+      html += `<div class="update"><span class="upd-text"><b>Update available</b><span class="upd-sub">Lumos ${esc(upd.latest)} · you have ${esc(upd.current)}${upd.canInstall ? ' · Lumos restarts to install' : ''}</span></span>
         ${upd.canInstall ? '<button class="upd-btn" data-act="update">Update</button>' : '<button class="upd-btn" data-act="releases">Download</button>'}</div>`;
       if (!upd.canInstall && upd.reason) html += `<div class="hint pad">${esc(upd.reason)}</div>`;
       if (updErr) html += `<div class="note err" role="alert">${esc(updErr)}</div>`;
