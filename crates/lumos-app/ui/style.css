@@ -443,6 +443,8 @@ body.notes { padding: 6px; overflow: hidden; }
 .rz.ne, .rz.nw, .rz.se, .rz.sw { width: 16px; height: 16px; }
 .rz.ne { top: 0; right: 0; cursor: nesw-resize; } .rz.sw { bottom: 0; left: 0; cursor: nesw-resize; }
 .rz.nw { top: 0; left: 0; cursor: nwse-resize; } .rz.se { bottom: 0; right: 0; cursor: nwse-resize; }
+/* While dragging an edge, keep the resize cursor and don't select text under the pointer. */
+body.resizing, body.resizing * { user-select: none; -webkit-user-select: none; cursor: inherit !important; }
 .notes-grip { position: absolute; right: 4px; bottom: 4px; width: 10px; height: 10px; pointer-events: none; opacity: .55;
   background: radial-gradient(circle, #b9b1a7 1.1px, transparent 1.3px) 0 0 / 5px 5px; -webkit-mask: linear-gradient(135deg, transparent 50%, #000 50%); mask: linear-gradient(135deg, transparent 50%, #000 50%); }
 @media (prefers-reduced-motion: reduce) { .notes-card, .notes-card * { animation: none !important; transition: none !important; } }

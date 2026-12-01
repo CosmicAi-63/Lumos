@@ -47,12 +47,38 @@
       document.getElementById('smaller').addEventListener('click', () => { size = Math.max(MIN, size - 2); apply(); });
       document.getElementById('larger').addEventListener('click', () => { size = Math.min(MAX, size + 2); apply(); });
       document.getElementById('close').addEventListener('click', () => lumos.invoke('hide_window', { label: 'notes' }));
-      // Resize from any edge or corner; the size is remembered for next time.
-      const win = window.__TAURI__.window.getCurrentWindow();
-      document.querySelectorAll('.rz').forEach((el) => el.addEventListener('mousedown', (e) => {
+      // Resize from any edge or corner; the size is remembered for next time. macOS has no native
+      // resize-drag for undecorated windows (startResizeDragging is unsupported there), so follow the
+      // pointer ourselves and move the window's edges with it.
+      const MIN_W = 260, MIN_H = 160;
+      document.querySelectorAll('.rz').forEach((el) => el.addEventListener('mousedown', async (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
-        win.startResizeDragging(el.dataset.dir).catch(() => {});
+        const dir = el.dataset.dir;
+        const sx = e.screenX, sy = e.screenY;
+        let start;
+        try { start = await lumos.invoke('get_window_frame', { label: 'notes' }); } catch (_) { return; }
+        let px = sx, py = sy, queued = false, busy = false;
+        const step = async () => {
+          queued = false;
+          if (busy) { queued = true; return; }
+          busy = true;
+          const dx = px - sx, dy = py - sy;
+          let { x, y, w, h } = start;
+          if (dir.includes('East')) w = Math.max(MIN_W, start.w + dx);
+          if (dir.includes('South')) h = Math.max(MIN_H, start.h + dy);
+          if (dir.includes('West')) { w = Math.max(MIN_W, start.w - dx); x = start.x + start.w - w; }
+          if (dir.includes('North')) { h = Math.max(MIN_H, start.h - dy); y = start.y + start.h - h; }
+          try { await lumos.invoke('set_window_frame', { label: 'notes', x, y, w, h }); } catch (_) { /* keep going */ }
+          busy = false;
+          if (queued) step();
+        };
+        const move = (m) => { px = m.screenX; py = m.screenY; if (!queued) { queued = true; requestAnimationFrame(step); } };
+        const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); document.body.classList.remove('resizing'); document.body.style.cursor = ''; };
+        document.body.style.cursor = getComputedStyle(el).cursor;
+        document.body.classList.add('resizing');
+        addEventListener('mousemove', move);
+        addEventListener('mouseup', up);
       }));
       try {
         const saved = JSON.parse(localStorage.getItem('notesWindow') || 'null');
