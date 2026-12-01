@@ -76,6 +76,16 @@ fn toggle_menu(app: &AppHandle, icon: tauri::Rect) {
     windows_changed(app);
 }
 
+/// Drop the popover open under the menu-bar icon and run its spotlight tour (ui/tour.js).
+pub(crate) fn start_tour(app: &AppHandle) {
+    let Some(rect) = app.tray_by_id("lumos").and_then(|t| t.rect().ok().flatten()) else { return };
+    let visible = app.get_webview_window("menu").is_some_and(|w| w.is_visible().unwrap_or(false));
+    if !visible {
+        toggle_menu(app, rect);
+    }
+    let _ = app.emit_to("menu", "start-tour", ());
+}
+
 /// Show the library window on one of its tabs ("library" or "settings").
 fn open_main_tab(app: &AppHandle, tab: &str) {
     if let Some(menu) = app.get_webview_window("menu") {
@@ -565,6 +575,7 @@ fn main() {
                     &MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?,
                     &MenuItem::with_id(app, "library", "Library", true, None::<&str>)?,
                     &MenuItem::with_id(app, "welcome", "Welcome Guide", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "tour", "Show Tour", true, None::<&str>)?,
                     &PredefinedMenuItem::separator(app)?,
                     &MenuItem::with_id(app, "quit", "Quit Lumos", true, Some("CmdOrCtrl+Q"))?,
                 ],
@@ -579,6 +590,7 @@ fn main() {
                     "settings" => open_main_tab(app, "settings"),
                     "library" => open_main_tab(app, "library"),
                     "welcome" => onboarding::open(app),
+                    "tour" => start_tour(app),
                     "quit" => {
                         let app = app.clone();
                         tauri::async_runtime::spawn(async move {

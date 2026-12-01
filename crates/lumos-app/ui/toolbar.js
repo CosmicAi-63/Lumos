@@ -373,6 +373,8 @@
   }
 
   lumos.on('draw-exit', () => setDraw(false));
+  // The popover tour's last step points at the toolbar.
+  lumos.on('tour-toolbar', (on) => pill.classList.toggle('tour-glow', !!on));
   // The popover changed the camera or mic: show or hide the bubble, follow the mic switch, and
   // restart the mic check on a newly picked mic.
   addEventListener('storage', (e) => {

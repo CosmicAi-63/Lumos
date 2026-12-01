@@ -112,21 +112,18 @@ pub fn onboarding_save(state: State<'_, Arc<App>>, step: String) {
     write_state(&state.paths.home, &json!({ "step": step, "done": false }));
 }
 
-/// The last step's buttons. `open_menu` drops the menu-bar popover open, ready to record.
+/// The last step's buttons. `open_menu` drops the menu-bar popover open and starts its tour.
 #[tauri::command]
 pub fn onboarding_finish(app: AppHandle, state: State<'_, Arc<App>>, open_menu: bool) {
     write_state(&state.paths.home, &json!({ "step": "finish", "done": true }));
     close(&app);
     if open_menu {
-        let rect = app.tray_by_id("lumos").and_then(|t| t.rect().ok().flatten());
-        if let Some(rect) = rect {
-            // Give the window a moment to go, so the popover gets focus.
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(250)).await;
-                let _ = app.clone().run_on_main_thread(move || crate::toggle_menu(&app, rect));
-            });
-        }
+        // Give the window a moment to go, so the popover gets focus, then tour its controls.
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let _ = app.clone().run_on_main_thread(move || crate::start_tour(&app));
+        });
     }
 }
 

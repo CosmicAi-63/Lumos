@@ -495,3 +495,42 @@ body.bubble { --goo: cubic-bezier(.34, 1.5, .64, 1); }
 .tb.rec:hover { color: #ff6b70; background: rgba(255,255,255,.08); transform: scale(1.06); }
 .tb.rec:active { transform: scale(.94); }
 @media (prefers-reduced-motion: reduce) { .tb.rec, .tb.rec:hover, .tb.rec:active { transition: none; transform: none; } }
+
+/* ---- popover tour ---- */
+/* Clipped to the card's rounded shape: the hole's huge shadow is the dimming. */
+.tour { position: fixed; z-index: 50; border-radius: 18px; overflow: hidden; pointer-events: auto; }
+.tour[hidden] { display: none; }
+.tour-hole { position: absolute; border-radius: 14px; box-shadow: 0 0 0 9999px rgba(28,16,8,.58), 0 0 0 2px var(--coral-300) inset;
+  transition: left var(--duration-fast) var(--ease-smooth-out), top var(--duration-fast) var(--ease-smooth-out),
+    width var(--duration-fast) var(--ease-smooth-out), height var(--duration-fast) var(--ease-smooth-out); }
+.tour-tip { position: absolute; left: 12px; right: 12px; padding: 13px 14px 12px; border-radius: 14px; background: #fffdfb; color: #2a1d14;
+  box-shadow: 0 12px 30px rgba(28,16,8,.32), 0 0 0 1px rgba(40,24,10,.08); transition: top var(--duration-fast) var(--ease-smooth-out); }
+.tour-tip.in { animation: tour-in var(--duration-fast) var(--ease-smooth-out) both; }
+@keyframes tour-in { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+.tour-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.tour-count { font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--accent-text); }
+.tour-skip { border: 0; background: none; padding: 2px 4px; margin: -2px -4px; font: inherit; font-size: 11.5px; color: #8a7b70; border-radius: 6px; }
+.tour-skip:hover { color: #2a1d14; }
+.tour-title { margin: 0 0 3px; font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; }
+.tour-body { margin: 0; font-size: 12.5px; line-height: 1.45; color: #5a4a3e; }
+.tour-nav { display: flex; align-items: center; gap: 6px; margin-top: 11px; }
+.tour-nav .spacer { flex: 1; }
+.tour-dots { display: inline-flex; gap: 4px; }
+.tour-dots i { width: 5px; height: 5px; border-radius: 50%; background: #e3d8cf; transition: background var(--duration-quick), width var(--duration-quick); }
+.tour-dots i.on { width: 14px; border-radius: 3px; background: var(--accent); }
+.tour-back, .tour-next { border: 0; font: inherit; font-size: 12.5px; font-weight: 600; height: 30px; padding: 0 13px; border-radius: 9px; }
+.tour-back { background: #efe7e0; color: #4a3a2e; }
+.tour-back:hover { background: #e6dcd3; }
+.tour-back[hidden] { display: none; }
+.tour-next { background: var(--accent-fill); color: var(--accent-ink); box-shadow: 0 2px 8px var(--accent-shadow); }
+.tour-next:hover { background: var(--accent-fill-hover); }
+.tour button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The toolbar glows during the tour's last step, so you know where the recording controls live. */
+.pill.tour-glow { animation: tour-glow 1.6s ease-in-out infinite; }
+@keyframes tour-glow { 0%, 100% { box-shadow: 0 14px 34px rgba(0,0,0,.34), 0 0 0 2px rgba(255,162,140,.55), 0 0 0 0 rgba(226,102,75,.45); }
+  50% { box-shadow: 0 14px 34px rgba(0,0,0,.34), 0 0 0 2px rgba(255,162,140,.9), 0 0 0 9px rgba(226,102,75,0); } }
+@media (prefers-reduced-motion: reduce) {
+  .tour-hole, .tour-tip { transition: none; }
+  .tour-tip.in { animation: none; }
+  .pill.tour-glow { animation: none; box-shadow: 0 14px 34px rgba(0,0,0,.34), 0 0 0 2px rgba(255,162,140,.9); }
+}
