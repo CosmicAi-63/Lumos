@@ -25,7 +25,7 @@ jobs:
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           [ "${GITHUB_REF_NAME#v}" = "$VERSION" ] || { echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $VERSION" >&2; exit 1; }
       # ffmpeg takes several minutes to compile, so it's cached until scripts/build-ffmpeg.sh changes.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: target/ffmpeg-*
           key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
